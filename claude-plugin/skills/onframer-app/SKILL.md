@@ -94,7 +94,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -119,9 +119,9 @@ Why each piece is there:
 | Piece | Reason |
 |---|---|
 | `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
-| `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). The accent colour is for fills, focus rings and icons: text in the accent colour uses `--accent-text` (light `#4636d2`, dark `#aca4ff`). |
+| `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). The accent colour is for fills, focus rings and icons: text in the accent colour uses `--accent-text` (light `#4636d2`, dark `#aca4ff`). Input placeholders: `::placeholder { color: var(--muted); opacity: 1; }` (the default grey or a lower opacity fails 4.5:1). |
 | 24px margin + that shadow | The window edge would cut a bigger shadow into a hard line. The window is the panel + 48px. |
-| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code). On that first start take `OnFramer.freeSpot(r, w, h, await OnFramer.appWindows())` when `appWindows` exists (SDK 1.0.22+, catch it), or two apps open on top of each other. |
+| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code). On that first start take `OnFramer.freeSpot(r, w, h, await OnFramer.appWindows())` when `appWindows` exists (SDK 1.0.22+, catch it), or two apps open on top of each other (a native-glass card: shrink `r` by 12 px first so it doesn't touch the screen edge). |
 | `.grip` with `-webkit-app-region: drag` | No title bar: the top row moves the window; its buttons are `no-drag`. |
 | `clickThroughRegions(".panel")` | The transparent margin passes clicks to whatever is behind. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles), `clickThroughMask(sel)` (per pixel, for round shapes). |
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
@@ -169,7 +169,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -223,10 +223,16 @@ async function show() {
   document.querySelector("input")?.focus();               // then focus your own field
 }
 async function hide() { try { await OnFramer.minimizeToTray(); } catch (e) {} }  // keyboard back to the app before (build 51+)
-async function toggle() {
-  let shown = !document.hidden;
-  try { const s = await OnFramer.windowState(); shown = s.visible && !s.minimized; } catch (e) {}
-  shown && document.hasFocus() ? hide() : show();         // in front with the keyboard: hide; else show
+// focused = Windows gives this window the keyboard (build 52+; SDK 1.0.24+ fills it in before). NOT
+// document.hasFocus(): it is true for a window the Manager/open_app opened behind another app, so the first
+// press would hide it instead of bringing it up.
+async function toggle() {                                 // in front with the keyboard: hide; else show
+  let front = !document.hidden && document.hasFocus();   // a normal browser
+  try {
+    const s = await OnFramer.windowState();
+    front = s.visible && !s.minimized && (typeof s.focused === "boolean" ? s.focused : document.hasFocus());
+  } catch (e) {}
+  front ? hide() : show();
 }
 db.on("hotkey", toggle);
 addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
@@ -240,8 +246,16 @@ time after the current script has finished, so it may use `let`/`const` declared
 **Clipboard history and other tray apps:** `db.onClipboard((text) => add(text), { whileHidden: true })` gets
 every copy, also while the window is hidden in the tray (the plugin pushes them on the `clipboard` topic;
 `apps install` adds the permission `desktopBridge:clipboard` and the topic). Skip the text you wrote yourself
-with `clipboard.write`. The tray menu is a plain Windows menu (labels only). Full example:
-https://examples.onframer.io/standalone/ClipboardHistory/.
+with `clipboard.write`. Copy a result with `await db.call("clipboard.write", { text })` (permission
+`desktopBridge:clipboard`). The tray menu is a plain Windows menu (labels only); after a Show from it, Esc gives
+the keyboard to whatever was in front then (maybe another widget).
+
+**Start every tray app from ClipboardHistory**
+(https://examples.onframer.io/standalone/ClipboardHistory/, `index.html` + `scripts.js` + `style.css`): the
+whole pattern in one place, this toggle, Esc, `skipTaskbar`, the tray menu, native glass with the fallback panel,
+the first start with `freeSpot` kept 12 px in from the screen edges (a glass card has no margin of its own), the
+saved position, storage. Keep its structure, replace the content. A hotkey launcher (calculator, search, quick
+note) opens near the top centre of the work area like Windows' own launchers, then where the user leaves it.
 
 Use this desktopBridge storage for apps you build. `OnFramer.storage` is for widgets published in the
 OnFramer gallery; don't use it for a user's own app. For everything else (`db.saveFile`, tray,
@@ -253,7 +267,7 @@ before writing the call: the exact names and arguments are there. Catch every ca
 CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const P = OnFramer.providers;
@@ -303,7 +317,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   whole list (`permissions`): tell the user what the app may use.
 - With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
   `open_app {id}`, `close_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
-  WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true`. `install_app` waits for the
+  WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true` with `requested` (what the
+  question asked for; build 52+): tell the user what they refused. `install_app` waits for the
   answer (the question closes as a No after 10 minutes or if the call is cancelled): tell the user to answer it now. Every tool and the scope
   it needs: reference.md, or https://docs.onframer.io/#onframer-cli-mcp.
 - Not connected yet? One command, in PowerShell or in the WSL shell Claude Code runs in:
