@@ -50,6 +50,10 @@ Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app $env:USERPROFIL
 cd $env:USERPROFILE\OnFramerApps\my-widget
 ```
 
+**Then change `<title>` in the copy's `index.html` (and the `<h1>`): the title is the app name** (the Hub, the
+tray tooltip, the taskbar). The starter's "My clock" would become your app's name; `apps install` warns when it
+is still there. Add `<meta name="description" content="…">` too: it becomes the app's description.
+
 No starter on this PC (CLI-only install)? Make the folder (`mkdir`) and start from the page below.
 
 ## 3. Start from this pattern (meet the Design bar)
@@ -65,7 +69,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>My widget</title>                          <!-- tray tooltip, taskbar name, app name -->
+  <title>My widget</title>                          <!-- the app name: tray tooltip, taskbar, Hub -->
   <link rel="icon" href="data:,">                    <!-- window/tray icon = favicon; data:, avoids a 404 -->
   <style>
     :root { color-scheme: light dark; --surface: rgba(255,255,255,.84); --line: rgba(0,0,0,.08);
@@ -90,7 +94,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -115,7 +119,7 @@ Why each piece is there:
 | Piece | Reason |
 |---|---|
 | `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
-| `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). |
+| `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). The accent colour is for fills, focus rings and icons: text in the accent colour uses `--accent-text` (light `#4636d2`, dark `#aca4ff`). |
 | 24px margin + that shadow | The window edge would cut a bigger shadow into a hard line. The window is the panel + 48px. |
 | `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code). On that first start take `OnFramer.freeSpot(r, w, h, await OnFramer.appWindows())` when `appWindows` exists (SDK 1.0.22+, catch it), or two apps open on top of each other. |
 | `.grip` with `-webkit-app-region: drag` | No title bar: the top row moves the window; its buttons are `no-drag`. |
@@ -142,8 +146,10 @@ onframer-cli dev .
 
 It serves the folder on `http://127.0.0.1:5178/`, opens it as a transparent `--widget` with DevTools
 available, and reloads on every save. Uncaught page errors appear there as `[page error] … (scripts.js:12)`:
-a blank window usually has one. When the page sizes its window, dev writes that size as `"window"` into
-`onframer-pack.json` (the installed app opens at it). Keys in that PowerShell window: `r` reload, `d` DevTools (in the
+a blank window usually has one. When the page sizes its window, dev prints and remembers that size (with
+native glass on, the fallback size, card + 48); the next `apps install` writes it as `"window"` into
+`onframer-pack.json` (the installed app opens at it). dev never writes that file. It also lists the
+permissions the page uses (`note: this page uses …`), also before the file exists. Keys in that PowerShell window: `r` reload, `d` DevTools (in the
 browser), `q` quit. Closing that window stops the app, so the user edits files from a second window or
 the editor. Options: `--framed` (normal window with a title bar), `--port N`, `--query "a=1"`,
 `--keep-open` (keep serving after the window closes). All: `onframer-cli help`.
@@ -163,7 +169,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -210,13 +216,22 @@ db.onStatus(async (up) => {                               // register again afte
   const { failed } = await db.hotkeys(["ctrl+alt+n"]);    // ctrl/alt/shift/win + a-z, 0-9, f1-f24, space
   if (failed.length) console.warn("taken by another app:", failed);
 });
-let hidden = false;
-db.on("hotkey", async () => {
-  hidden = !hidden;
-  if (hidden) return OnFramer.minimizeToTray().catch(() => {});
-  await OnFramer.restoreFromTray().catch(() => {});        // shows it WITH the keyboard focus (Manager build 50+)
+// Ask the window each time; never keep your own `hidden` flag: Esc, the tray menu and other apps change the
+// window behind its back, and a window visible BEHIND another app must come forward, not hide.
+async function show() {
+  try { await OnFramer.restoreFromTray(); } catch (e) {}  // shows it WITH the keyboard focus (Manager build 50+)
   document.querySelector("input")?.focus();               // then focus your own field
-});
+}
+async function hide() { try { await OnFramer.minimizeToTray(); } catch (e) {} }  // keyboard back to the app before (build 51+)
+async function toggle() {
+  let shown = !document.hidden;
+  try { const s = await OnFramer.windowState(); shown = s.visible && !s.minimized; } catch (e) {}
+  shown && document.hasFocus() ? hide() : show();         // in front with the keyboard: hide; else show
+}
+db.on("hotkey", toggle);
+addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+// A tray-only app: no taskbar button (SDK 1.0.23+, Manager build 51+; also leaves Alt+Tab). Older: skipped.
+try { if (typeof OnFramer.skipTaskbar === "function") await OnFramer.skipTaskbar(); } catch (e) {}
 ```
 
 Hotkeys work only while the page is open (released when it closes). `db.onStatus(f)` runs `f` the first
@@ -238,7 +253,7 @@ before writing the call: the exact names and arguments are there. Catch every ca
 CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const P = OnFramer.providers;
@@ -283,6 +298,9 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 ```
 
 - **You can't click Yes for them.** Say they must answer the Manager's window; never try to answer or bypass it.
+- `onframer-pack.json` is written **only after their Yes** (a No changes no file). After the Yes, `install_app`
+  returns what it added (`addedPermissions`, `addedTopics`, `addedNetwork`; everything on a first install) and the
+  whole list (`permissions`): tell the user what the app may use.
 - With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
   `open_app {id}`, `close_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
   WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true`. `install_app` waits for the
@@ -294,13 +312,14 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - Running `apps install` again after a change **updates** the app (same address and data) as the next
   version; `onframer-pack.json` then says the installed version (it doesn't change on a No).
 - `apps list`, `apps close <id>` (no question), `apps remove <id>` (asks first, kept in `widgets\.trash`).
-- The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
+- The first install writes `onframer-pack.json` (id, name from `<title>`, description from
+  `<meta name="description">`, version, permissions, the hosts the page uses as `permissions.network`). The installed app gets
   **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses (providers too),
   and `dev` prints `note: this page uses … not in onframer-pack.json` when one is missing. `permissions.plugins`:
   `desktopBridge` (notify, storage, open links), `desktopBridge:save` (`db.saveFile`),
   `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`,
   `systemBridge` (cpu/memory/network). `permissions.topics`: `nowPlaying` (media), `audio`, `vdesk`, `tiling`,
-  `pause` (onframer-power.js), `keys`/`mouse`. A missing topic is refused silently by the plugin; the SDK then
+  `pause` (onframer-power.js), `keys`/`mouse`, `clipboard` (`db.onClipboard`). A missing topic is refused silently by the plugin; the SDK then
   calls `onError` / `db.on("refused", …)`.
 - The installed app has its own data (another origin): what was saved while testing in `dev` stays there.
 - Don't send the user to shortcuts, the webServer plugin or `file://` for daily use; `apps install` is the way.
@@ -318,6 +337,7 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - `unmute` is lower-case (`unMute` doesn't exist).
 - No `title=` tooltips on buttons (a late grey Windows tooltip): keep `aria-label` and style your own
   (`[data-tip]:hover::after`, as in the starter's `style.css`).
+- The accent colour fails as text on the translucent panel (3.9–4.2:1): use `--accent-text` for text.
 - Tray icons appear under Windows 11's `^` hidden-icons arrow.
 - Two `onframer.exe` with the same `--user-data-dir` share one process; give each its own folder.
 
