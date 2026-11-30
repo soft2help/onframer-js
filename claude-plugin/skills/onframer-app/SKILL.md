@@ -36,17 +36,20 @@ onframer-cli version
   runs the plugins) and a starter at `%USERPROFILE%\OnFramerApps\my-onframer-app`. Old windows reload
   PATH with:
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
-- From a script, nobody to press Enter: `$env:ONFRAMER_YES=1` first. Over SSH, Windows' OpenSSH runs the command
-  in `cmd.exe`, so wrap it in PowerShell (outer single quotes from a Linux/WSL/macOS shell):
-  `ssh you@pc 'powershell -NoProfile -Command "$env:ONFRAMER_YES=1; iwr -useb https://onframer.io/installer | iex"'`.
-  The Manager itself must then be started in the user's desktop session, not over SSH.
+- From a script, nobody to press Enter: `$env:ONFRAMER_YES=1` first. Over SSH the PC's SSH shell may be cmd or
+  PowerShell, and `$env:` breaks in one of them. This line works with both, from any shell on your side (it is
+  `$ProgressPreference='SilentlyContinue'; $env:ONFRAMER_YES=1; & { iwr -useb https://onframer.io/installer | iex } *>&1`
+  as UTF-16 base64):
+  `ssh you@pc powershell -NoProfile -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIAAkAGUAbgB2ADoATwBOAEYAUgBBAE0ARQBSAF8AWQBFAFMAPQAxADsAIAAmACAAewAgAGkAdwByACAALQB1AHMAZQBiACAAaAB0AHQAcABzADoALwAvAG8AbgBmAHIAYQBtAGUAcgAuAGkAbwAvAGkAbgBzAHQAYQBsAGwAZQByACAAfAAgAGkAZQB4ACAAfQAgACoAPgAmADEA`.
+  A Manager that was running in the user's session is started again there; otherwise the user starts it in
+  their desktop session (`onframer-cli manager start`), not over SSH.
 
 ## 2. One folder per app: `onframer-cli new`
 
 Each app gets its own folder under `%USERPROFILE%\OnFramerApps\<app-name>\` with `index.html` at the top. Make it
 with `onframer-cli new`: it copies a template that ships with OnFramer (no download, works offline), writes the
 full guide as `CLAUDE.md`/`AGENTS.md`, sets `<title>` (the app name: Hub, tray tooltip, taskbar) and the `<h1>`
-to the name, and never touches an existing folder. Pick the template by what the app is:
+to the name (capitalised when typed all in lower case: `new water` → "Water"), and never touches an existing folder. Pick the template by what the app is:
 
 | Template | Copy of | For |
 |---|---|---|
@@ -265,6 +268,15 @@ every copy, also while the window is hidden in the tray (the plugin pushes them 
 with `clipboard.write`. Copy a result with `await db.call("clipboard.write", { text })` (permission
 `desktopBridge:clipboard`). The tray menu is a plain Windows menu (labels only); after a Show from it, Esc gives
 the keyboard back to the last app the user had in front (Manager build 53+; before, maybe another widget).
+
+**Reminders and timers in a tray app:** a hidden page's timers are slowed down (and skipped during sleep), so
+store the due time and check it every ~15 s against `Date.now()` (a day counter: compare
+`new Date().toDateString()` in the same check). Show the reminder card with
+`OnFramer.restoreFromTray({ activate: false })` (on top, the user keeps typing in their app; SDK 1.0.25+,
+Manager build 54+) plus `db.notify({ title, body, app, onClick: show })` (a click on the toast calls `onClick`,
+desktopBridge build 54+; otherwise a click only closes it). No text box in the app: call
+`document.activeElement?.blur()` after showing it, or the last button keeps its `:focus-visible` ring.
+In PowerShell, quote a query with `&`: `onframer-cli dev . --query "every=1&noglass"`.
 
 **Start every tray app with `onframer-cli new <name> --template tray`** (ClipboardHistory: bottom-right corner)
 **or `--template launcher`** (Snippets: a hotkey launcher near the top centre of the work area, like Windows' own
