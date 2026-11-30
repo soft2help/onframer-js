@@ -123,6 +123,12 @@ Why each piece is there:
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
 | `window.close()` | There is no close API. |
 
+**Even better on Windows 11: native frosted glass.** `await OnFramer.backdrop({ type: "acrylic" })` puts real
+acrylic behind the page (SDK 1.0.19+, OnFramer build 47+). The glass fills the whole window, so then the window
+*is* the card (no 24px margin, no CSS shadow, 8px radius) and the page background drops to a thin wash. It never
+throws: when it returns `applied: "none"`, keep the translucent panel above. Rules: "native glass" in
+[reference.md](reference.md); example: https://examples.onframer.io/standalone/Backdrop/.
+
 ## 4. Run it
 
 ```powershell
