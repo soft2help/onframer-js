@@ -90,7 +90,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -117,7 +117,7 @@ Why each piece is there:
 | `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
 | `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). |
 | 24px margin + that shadow | The window edge would cut a bigger shadow into a hard line. The window is the panel + 48px. |
-| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. |
+| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code), or two apps open on top of each other. |
 | `.grip` with `-webkit-app-region: drag` | No title bar: the top row moves the window; its buttons are `no-drag`. |
 | `clickThroughRegions(".panel")` | The transparent margin passes clicks to whatever is behind. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles), `clickThroughMask(sel)` (per pixel, for round shapes). |
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
@@ -125,9 +125,13 @@ Why each piece is there:
 
 **Even better on Windows 11: native frosted glass.** `await OnFramer.backdrop({ type: "acrylic" })` puts real
 acrylic behind the page (SDK 1.0.19+, OnFramer build 47+). The glass fills the whole window, so then the window
-*is* the card (no 24px margin, no CSS shadow, 8px radius) and the page background drops to a thin wash. It never
-throws: when it returns `applied: "none"`, keep the translucent panel above. Rules: "native glass" in
-[reference.md](reference.md); example: https://examples.onframer.io/standalone/Backdrop/.
+*is* the card (no 24px margin, no CSS shadow, no click-through, 8px radius) and the page background drops to a
+wash: `tint: "#f6f7fb60"` + `rgba(255,255,255,.24)` light, `"#1c1e2480"` + `rgba(20,22,28,.40)` dark (measured
+on real acrylic: text ≥ 4.5:1 over a white and a black desktop). It never throws: when it returns
+`applied: "none"` (other browser, Windows 10, transparency off...), use the translucent panel above with its
+margin, shadow and click-through. Build both: window size, margin, shadow and click-through switch on `applied`,
+again when the theme flips. The code: "native glass" in [reference.md](reference.md); example:
+https://examples.onframer.io/standalone/Backdrop/.
 
 ## 4. Run it
 
@@ -157,7 +161,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -223,7 +227,7 @@ before writing the call: the exact names and arguments are there. Catch every ca
 CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const P = OnFramer.providers;
@@ -239,7 +243,10 @@ P.subscribe("media",  (d) => {                     // {hasSession, app, title, a
 - `onError` fires when the plugin is down (it keeps retrying) **or when an installed app lacks the permission
   or topic**; its message names what is missing. Without it the widget just shows no data.
 - Media `positionS` is the position at `updatedAt` (ms); players report seldom, so extrapolate as above and
-  redraw every second. A browser playing a bare `.mp3` reports the file URL as `title`; `album` is often empty.
+  redraw every second. A browser playing a bare `.mp3` reports its address as `title` (often without
+  `https://`); show `d.displayTitle` (SDK 1.0.21+: the file name then). `album` is often empty.
+- Weather "where I am": `navigator.geolocation` does not work in OnFramer. Subscribe to `weather` with no
+  location (SDK 1.0.21+: the PC's city by IP, else by time zone) or `{city}`; let the user type a city too.
 - `onframer-power.js` (auto-pause) is **optional**: it stops animations and sources while a fullscreen app,
   battery or a covered window makes them pointless. A widget that only shows numbers can skip it.
 - What an installed app needs in `onframer-pack.json`: `cpu`/`memory`/`network` → plugins `systemBridge`;
