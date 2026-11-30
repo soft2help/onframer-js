@@ -90,7 +90,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -157,7 +157,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -218,6 +218,35 @@ OnFramer gallery; don't use it for a user's own app. For everything else (`db.sa
 `db.hotkeys`, clipboard, media keys…) read the desktopBridge part of [reference.md](reference.md)
 before writing the call: the exact names and arguments are there. Catch every call.
 
+## 5b. Live data: onframer-providers.js
+
+CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
+
+```html
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-providers.js"></script>
+```
+```javascript
+const P = OnFramer.providers;
+const fail = (el) => (e) => { el.textContent = "–"; console.warn(e.message); };   // ALWAYS pass onError
+P.subscribe("cpu",    (d) => cpu.textContent = Math.round(d.percent), { interval: 1000, onError: fail(cpu) });
+P.subscribe("memory", (d) => ram.textContent = Math.round(d.percent), { onError: fail(ram) });
+P.subscribe("media",  (d) => {                     // {hasSession, app, title, artist, album, playing, positionS, durationS, updatedAt}
+  song.textContent = d.hasSession ? (d.title || "Unknown") + (d.artist ? " · " + d.artist : "") : "Nothing playing";
+  const pos = d.playing ? Math.min(d.durationS, d.positionS + (Date.now() - d.updatedAt) / 1000) : d.positionS;
+}, { onError: fail(song) });
+```
+
+- `onError` fires when the plugin is down (it keeps retrying) **or when an installed app lacks the permission
+  or topic**; its message names what is missing. Without it the widget just shows no data.
+- Media `positionS` is the position at `updatedAt` (ms); players report seldom, so extrapolate as above and
+  redraw every second. A browser playing a bare `.mp3` reports the file URL as `title`; `album` is often empty.
+- `onframer-power.js` (auto-pause) is **optional**: it stops animations and sources while a fullscreen app,
+  battery or a covered window makes them pointless. A widget that only shows numbers can skip it.
+- What an installed app needs in `onframer-pack.json`: `cpu`/`memory`/`network` → plugins `systemBridge`;
+  `media` → plugins `desktopBridge` + topics `nowPlaying`; `disk` → `desktopBridge:files`; `windows` →
+  `desktopBridge:windows`; `audio`/`desktop`/`tiling` → topics `audio`/`vdesk`/`tiling`. `apps install` adds
+  them for you. The full table and every provider: reference.md ("Providers").
+
 ## 6. Install it in the Manager (where the app lives)
 
 `onframer.exe` is only the window. Apps live in the **OnFramer Manager** (the tray app). An app has two
@@ -238,7 +267,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - **You can't click Yes for them.** Say they must answer the Manager's window; never try to answer or bypass it.
 - With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
   `open_app {id}`, `close_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
-  WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true`. Every tool and the scope
+  WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true`. `install_app` waits for the
+  answer (the question closes as a No after 10 minutes or if the call is cancelled): tell the user to answer it now. Every tool and the scope
   it needs: reference.md, or https://docs.onframer.io/#onframer-cli-mcp.
 - Not connected yet? One command, in PowerShell or in the WSL shell Claude Code runs in:
   `onframer-cli mcp setup` (in WSL: `onframer-cli.cmd mcp setup`; `--dry-run` shows the plan). Then a new
@@ -247,10 +277,13 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   version; `onframer-pack.json` then says the installed version (it doesn't change on a No).
 - `apps list`, `apps close <id>` (no question), `apps remove <id>` (asks first, kept in `widgets\.trash`).
 - The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
-  **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses, and `dev`
-  prints `note: this page uses desktopBridge:save … not in onframer-pack.json` when one is missing. Names:
+  **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses (providers too),
+  and `dev` prints `note: this page uses … not in onframer-pack.json` when one is missing. `permissions.plugins`:
   `desktopBridge` (notify, storage, open links), `desktopBridge:save` (`db.saveFile`),
-  `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`, `:media`, `:files`, `:screen`.
+  `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`,
+  `systemBridge` (cpu/memory/network). `permissions.topics`: `nowPlaying` (media), `audio`, `vdesk`, `tiling`,
+  `pause` (onframer-power.js), `keys`/`mouse`. A missing topic is refused silently by the plugin; the SDK then
+  calls `onError` / `db.on("refused", …)`.
 - The installed app has its own data (another origin): what was saved while testing in `dev` stays there.
 - Don't send the user to shortcuts, the webServer plugin or `file://` for daily use; `apps install` is the way.
 
@@ -265,6 +298,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - A transparent page with nothing visible looks like "nothing happened". It is running; add a
   visible element or use `--framed` to see the window.
 - `unmute` is lower-case (`unMute` doesn't exist).
+- No `title=` tooltips on buttons (a late grey Windows tooltip): keep `aria-label` and style your own
+  (`[data-tip]:hover::after`, as in the starter's `style.css`).
 - Tray icons appear under Windows 11's `^` hidden-icons arrow.
 - Two `onframer.exe` with the same `--user-data-dir` share one process; give each its own folder.
 

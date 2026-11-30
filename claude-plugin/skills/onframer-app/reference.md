@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -77,7 +77,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
 6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
    one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
-   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars).
+   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars). Tooltips too: no `title=`
+   (a late, grey Windows tooltip); keep `aria-label` and show a small styled one, e.g.
+   `[data-tip]:hover::after { content: attr(data-tip); position: absolute; … }` with a 400ms delay.
 7. **Alive, not busy:** hover, active and `:focus-visible` states on every control; transitions
    120–200ms ease-out; appear with a short fade/scale; respect `prefers-reduced-motion`.
 8. **Light and dark:** follow `prefers-color-scheme`, with an accent and an on-accent text colour per
@@ -171,10 +173,14 @@ permissions); add `"window": {"width": W, "height": H}` (the whole window incl. 
 so the Manager opens the installed app at that size. Its `version` is the one
 installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
 after Yes). The installed app gets
-**only the permissions listed there** (the dev page gets all): `desktopBridge` (notify, storage…),
-`desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`,
-`:media`, `:files`, `:screen`… `apps install` adds the ones the page uses; `onframer-cli dev` warns when the
-page uses one the file doesn't list. Data saved while testing in `dev` is separate (another origin): the
+**only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
+(notify, storage…), `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`),
+`desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`…, `systemBridge` (the `cpu`/`memory`/
+`network` providers), `aiBridge`. `permissions.topics`: the desktopBridge pushes it listens to, `nowPlaying`
+(the `media` provider, `db.on("nowPlaying")`), `audio`, `vdesk`, `tiling`, `pause` (`onframer-power.js`),
+`keys`/`mouse`. `apps install` adds what the code uses (also across files, and the providers you subscribe);
+`onframer-cli dev` warns when the page uses one the file doesn't list. A refused topic reaches the providers'
+`onError` and `db.on("refused", …)`. Data saved while testing in `dev` is separate (another origin): the
 installed app's `storageSave` file is `widgets\pack-<app id>\storage.json`, whatever `widget` name you pass.
 Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
 `install_app` (below). The Manager shows them a Yes/No window with the permissions; only their click installs it,
@@ -189,7 +195,7 @@ onframer-cli mcp setup                  # Claude Code; in WSL: onframer-cli.cmd 
 onframer-cli mcp setup --agent cursor   # another MCP client: that name gets the scopes, the JSON to paste is printed
 ```
 Then (new session or `/mcp`) you have these tools (an agent sees only the ones its scopes allow; setup gives
-`read,widgets,apps`, `--scopes a,b` changes that):
+`read,widgets,apps`; `--scopes a,b` adds scopes, never removes the ones the agent has):
 
 | Scope | Tools |
 |---|---|
@@ -202,12 +208,16 @@ Then (new session or `/mcp`) you have these tools (an agent sees only the ones i
 
 Folders can be Windows paths, `/mnt/c/...` or WSL paths like `/home/me/app` (opened as
 `\\wsl.localhost\<distro>\...`). Install and remove still ask the user Yes/No in the Manager (it shows the
-folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true`. A tool refused for a missing
-scope says the fix: `onframer-cli mcp setup --agent <name> --scopes <scope>`. Full reference:
+folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true`. `install_app`/`remove_app`
+wait for that answer (progress notifications every 15 s; the question closes as a No after 10 minutes or if
+your client cancels or disconnects): if your client has a short tool timeout, tell the user to answer
+promptly (Claude Code: `MCP_TOOL_TIMEOUT=600000`). A tool refused for a missing scope says the fix:
+`onframer-cli mcp setup --agent <name> --scopes <scope>` (adds it; the agent keeps its other scopes). Full reference:
 https://docs.onframer.io/#onframer-cli-mcp
 
 **"OnFramer Manager not running"?** The Manager is a tray app: it runs in the user's Windows session, not over
-SSH. `onframer-cli version` still prints the installed build; ask the user to run `onframer-cli manager start`
+SSH (an installer run over SSH restarts a Manager that was running in the desktop session, build 46+, but never
+starts one there). `onframer-cli version` still prints the installed build; ask the user to run `onframer-cli manager start`
 in their Windows session (or log in: it starts with Windows).
 
 ## Launch arguments
@@ -258,7 +268,7 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
@@ -296,44 +306,56 @@ db.on("nowPlaying", (t) => show(t.title, t.artist, t.playing));
 ```
 Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect; add yours.
 
-**Auto-pause** (`onframer-power.js`, load it after `onframer.js`): stop animation loops when nobody
-can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
+**Auto-pause** (`onframer-power.js`, optional, load it after `onframer.js`): stop animation loops when
+nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
+Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://examples.onframer.io/assets/js/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
-// reasons: minimized, covered, fullscreen (other app on this monitor), battery, remote, locked, hidden
+// reasons: minimized, covered, fullscreen (other app on this monitor), battery, locked, hidden;
+// remote (Remote Desktop) only with { remote: true }: an RDP user is looking at the widget.
 // <html data-of-paused="..."> is set while paused. A HUD over games: { ignore: ["fullscreen"] }
+// An installed app needs the "pause" topic in onframer-pack.json (apps install adds it).
 ```
 
-**Providers** (`onframer-providers.js`, load it after `onframer.js` and `onframer-power.js`): live data
-for status bars and dashboards without writing any socket code. Each `subscribe` returns its
+**Providers** (`onframer-providers.js`, load it after `onframer.js`, and after `onframer-power.js` if you use
+it): live data for status bars and dashboards without writing any socket code. Each `subscribe` returns its
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
-the page is hidden or auto-paused.
+the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://examples.onframer.io/assets/js/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
   interval: 2000,                                  // ms between callbacks (polled ones: between reads)
-  onError: (e) => cpu.textContent = "–",           // plugin down; it keeps retrying by itself
+  onError: (e) => { cpu.textContent = "–"; console.warn(e.message); }, // plugin down (it retries) or a missing permission/topic
+  // ignore: ["fullscreen"], onPause: ({ paused, reasons }) => ...   // per subscription, with onframer-power.js
 });
 off();
+OnFramer.providers.state();                        // {paused, reasons}: why sources are stopped now
 ```
-| Provider | Callback gets | Source |
+Always pass `onError` and show a calm "–" or empty state: an installed app without the permission or topic
+gets no data otherwise. The last column is what `onframer-pack.json` must list (`apps install` adds it):
+| Provider | Callback gets | Installed app needs |
 |---|---|---|
-| `cpu` | `{percent, cores, model, loadAvg}` | systemBridge |
-| `memory` | `{total, free, used, percent}` (bytes) | systemBridge |
-| `network` | `{rxPerSec, txPerSec, interfaces}` (bytes/s) | systemBridge |
-| `disk` | `{drives:[{name, label, size, free, used, percent}]}` (every 60 s) | desktopBridge |
-| `battery` | `{supported, level 0-1, charging, chargingTime, dischargingTime}` | browser Battery API |
-| `media` | `{hasSession, app, title, artist, playing, positionS, durationS}` | desktopBridge |
-| `audio` | `{peak, left, right}` 0-1, ~30/s while sound plays | desktopBridge |
-| `windows` | `{foreground:{hwnd, process, title}}`; `{list:true}` adds `windows` | desktopBridge |
-| `desktop` | `{current, index, name, project, wallpaper}` virtual desktop | desktopBridge |
-| `tiling` | `{wm:"glazewm"\|"komorebi"\|null, workspace, monitors:[{name, focused, workspaces:[{name, focused, displayed, windows}]}]}` | desktopBridge (reads GlazeWM / Komorebi) |
-| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}` or `{city}` | open-meteo.com |
+| `cpu` | `{percent, cores, model, loadAvg}` | plugins `systemBridge` |
+| `memory` | `{total, free, used, percent}` (bytes) | plugins `systemBridge` |
+| `network` | `{rxPerSec, txPerSec, interfaces}` (bytes/s) | plugins `systemBridge` |
+| `disk` | `{drives:[{name, label, size, free, used, percent}]}` (every 60 s) | plugins `desktopBridge`, `desktopBridge:files` |
+| `battery` | `{supported, level 0-1, charging, chargingTime, dischargingTime}` | nothing (browser Battery API) |
+| `media` | `{hasSession, app, title, artist, album, playing, positionS, durationS, updatedAt}` | plugins `desktopBridge`, topics `nowPlaying` (media keys: `desktopBridge:media`) |
+| `audio` | `{peak, left, right}` 0-1, ~30/s while sound plays | plugins `desktopBridge`, topics `audio` |
+| `windows` | `{foreground:{hwnd, process, title}}`; `{list:true}` adds `windows` | plugins `desktopBridge`, `desktopBridge:windows` |
+| `desktop` | `{current, index, name, project, wallpaper}` virtual desktop | plugins `desktopBridge`, topics `vdesk` |
+| `tiling` | `{wm:"glazewm"\|"komorebi"\|null, workspace, monitors:[{name, focused, workspaces:[{name, focused, displayed, windows}]}]}` (GlazeWM / Komorebi) | plugins `desktopBridge`, topics `tiling` |
+| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}` or `{city}` | nothing (open-meteo.com) |
+
+Media: `positionS` is where the player was at `updatedAt` (ms, like `Date.now()`); players report seldom, so
+show `d.playing ? Math.min(d.durationS, d.positionS + (Date.now() - d.updatedAt) / 1000) : d.positionS` and
+redraw every second. The fields are what Windows gets from the app: a browser playing a bare `.mp3` reports
+the file URL as `title`, and `album` is often empty, so fall back to something tidy.
 
 **Status bars / docks**: `await OnFramer.appbar({ edge: "top", size: 32 })` reserves that screen edge
 like the taskbar (size in CSS px; maximized windows stop at it) and moves the window onto it;
@@ -391,7 +413,11 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 - clickThroughRegions/Mask switch mode on mouse movement: in test scripts, move the pointer with real
   input (SendInput/mouse_event, Playwright) before clicking; SetCursorPos is not seen. Hover ~1 s before
   a click, and drag a `-webkit-app-region: drag` grip slowly (press, wait ~0.5 s, move in small steps):
-  a jump-then-click or a fast synthetic drag can be lost.
+  a jump-then-click or a fast synthetic drag can be lost (build 47+ takes a jump-then-click; touch and pen
+  taps too). Drag with RELATIVE moves (SendInput `MOUSEEVENTF_MOVE`): with absolute positions
+  (SetCursorPos, `MOUSEEVENTF_ABSOLUTE`) no Windows window drags up or left reliably, OnFramer or not.
+  A grip drag is Windows' own window move: the window follows the pointer and stops where the pointer stops
+  at the screen edge (it is not clamped). `alwaysOnTop()` works the same in dev and installed apps.
 - Your own Node plugin: a folder in the user plugins folder (Manager → Configuration → Open plugins
   folder) with `config.json` (`port`, `onDemand`), `index.js`, `start.bat`, `kill.bat`; full example:
   https://docs.onframer.io/#complete-app-plugin
@@ -399,7 +425,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.19-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.20-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
