@@ -121,13 +121,16 @@ and keeps apps across updates. An app has two places, and only two:
 
 ```
 onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); again after changes = update
-onframer-cli apps list | apps open <id> | apps remove <id>
+onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 ```
-The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
+The first install writes `onframer-pack.json` (id, name, version, permissions); its `version` is the one
+installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
+after Yes). The installed app gets
 **only the permissions listed there** (the dev page gets all): `desktopBridge` (notify, storage…),
 `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`,
 `:media`, `:files`, `:screen`… `apps install` adds the ones the page uses; `onframer-cli dev` warns when the
-page uses one the file doesn't list. Data saved while testing in `dev` is separate (another origin).
+page uses one the file doesn't list. Data saved while testing in `dev` is separate (another origin): the
+installed app's `storageSave` file is `widgets\pack-<app id>\storage.json`, whatever `widget` name you pass.
 Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
 `install_app` (below). The Manager shows them a Yes/No window with the permissions; only their click installs it,
 so tell them to answer it. Never try to answer or bypass that window.
@@ -137,12 +140,30 @@ so tell them to answer it. Never try to answer or bypass that window.
 OnFramer ships an MCP server (the mcpBridge plugin). Connect it once, from Windows or from the WSL shell
 Claude Code runs in:
 ```
-onframer-cli mcp setup          # in WSL: onframer-cli.cmd mcp setup   (--dry-run shows what it does)
+onframer-cli mcp setup                  # Claude Code; in WSL: onframer-cli.cmd mcp setup (--dry-run shows what it does)
+onframer-cli mcp setup --agent cursor   # another MCP client: that name gets the scopes, the JSON to paste is printed
 ```
-Then (new session or `/mcp`) you have `list_apps`, `install_app {folder}`, `open_app {id}`, `remove_app {id}`,
-plus `list_widgets`, `open_widget`, `move_widget`, `notify`, `read_system_stats`. Folders can be Windows paths,
-`/mnt/c/...` or WSL paths like `/home/me/app` (opened as `\\wsl.localhost\<distro>\...`). Install and remove
-still ask the user Yes/No in the Manager; a No comes back as `cancelled: true`.
+Then (new session or `/mcp`) you have these tools (an agent sees only the ones its scopes allow; setup gives
+`read,widgets,apps`, `--scopes a,b` changes that):
+
+| Scope | Tools |
+|---|---|
+| read | `list_apps`, `list_widgets`, `list_projects`, `current_desktop`, `read_system_stats` |
+| apps | `install_app {folder}`, `open_app {id}`, `close_app {id}`, `remove_app {id}` |
+| widgets | `open_widget {name}`, `close_widget {name}`, `move_widget {name, monitor, zone}` |
+| projects | `open_project {id}`, `close_project {id}` |
+| notify | `notify {title, body}` |
+| wallpaper | `set_wallpaper {url, monitor}` |
+
+Folders can be Windows paths, `/mnt/c/...` or WSL paths like `/home/me/app` (opened as
+`\\wsl.localhost\<distro>\...`). Install and remove still ask the user Yes/No in the Manager (it shows the
+folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true`. A tool refused for a missing
+scope says the fix: `onframer-cli mcp setup --agent <name> --scopes <scope>`. Full reference:
+https://docs.onframer.io/#onframer-cli-mcp
+
+**"OnFramer Manager not running"?** The Manager is a tray app: it runs in the user's Windows session, not over
+SSH. `onframer-cli version` still prints the installed build; ask the user to run `onframer-cli manager start`
+in their Windows session (or log in: it starts with Windows).
 
 ## Launch arguments
 
