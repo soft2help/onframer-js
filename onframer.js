@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.21-beta
+ * @version 1.0.22-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,12 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.22-beta: appWindows() (where the other OnFramer windows are, from the
+ *   Manager, build 50+) and freeSpot() so a first start doesn't open on top of another app;
+ *   restoreFromTray() also takes the keyboard focus after a global hotkey (Manager build 50+).
+ *   desktop-bridge.js: onClipboard() gets copies pushed by the plugin ("clipboard" topic, build 50+),
+ *   also while the page is hidden; {whileHidden: true} for the polling fallback; onStatus(f) calls f
+ *   the first time after the current script has run (no TDZ crash with later let/const).
  * - v1.0.21-beta: onframer-providers.js: weather with no location uses the time zone's city;
  *   {auto: "ip"} opts in to the public IP's city (get.geojs.io); media gets displayTitle (the file name
  *   when the title is a URL). desktop-bridge media play/pause/next/prev go to the player's media
@@ -322,6 +328,7 @@ let OnFramer = {
             var m = JSON.parse(ev.data);
             if (m.event === "tray.click" && OnFramer._trayClickCb) OnFramer._trayClickCb();
             if (m.event === "menu" && OnFramer._trayCbs[m.id]) OnFramer._trayCbs[m.id]();
+            if (m.event === "windows" && OnFramer._winAsks[m.id]) { OnFramer._winAsks[m.id](m.windows || []); delete OnFramer._winAsks[m.id]; }
           } catch (_) {}
         };
       } catch (e) { reject(e); }
@@ -387,9 +394,44 @@ let OnFramer = {
   minimizeToTray: function () {
     return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "hide", title: (window.document && document.title) || "" })));
   },
+  // Shows the window again and brings it to the front with the keyboard focus, also when called from a
+  // global hotkey (db.hotkeys) while another app is in front (Manager build 50+; before, typing stayed
+  // in the other app). Focus your search box after it resolves.
   restoreFromTray: function () {
     return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "show", title: (window.document && document.title) || "" })));
   },
+  // Where the OTHER OnFramer windows are (widgets, apps; not this one): [{x, y, width, height}] in physical
+  // px, front first. For a first start that should not open on top of another app: pick a free spot.
+  // Needs the Manager (build 50+); rejects when it is not running or too old (then just use your corner).
+  _winAsks: {},
+  _winSeq: 0,
+  appWindows: function () {
+    return OnFramer._trayConnect().then(() => new Promise((resolve, reject) => {
+      var id = ++OnFramer._winSeq;
+      var t = setTimeout(() => { delete OnFramer._winAsks[id]; reject(new Error("appWindows: no answer (OnFramer Manager build 50+ needed)")); }, 1500);
+      OnFramer._winAsks[id] = (w) => { clearTimeout(t); resolve(w); };
+      OnFramer._trayWs.send(JSON.stringify({ cmd: "windows", id: id, title: (window.document && document.title) || "" }));
+    }));
+  },
+  // First-start spot for a window W x H (physical px) in the work area r ({left, top, right, bottom}):
+  // the bottom-right corner, or the nearest spot above it (then to its left) that no window in `others`
+  // covers. gap: physical px between windows. Returns {x, y}.
+  freeSpot: function (r, W, H, others, gap) {
+    gap = gap || 0; others = others || [];
+    var near = (o, x, w) => x < o.x + o.width + gap && x + w + gap > o.x;
+    var over = (x, y) => others.filter((o) => near(o, x, W) && y < o.y + o.height + gap && y + H + gap > o.y);
+    for (var x = r.right - W; x >= r.left; ) {
+      for (var y = r.bottom - H; y >= r.top; ) {
+        var b = over(x, y);
+        if (!b.length) return { x: x, y: y };
+        y = Math.min.apply(null, b.map((o) => o.y)) - gap - H;          // just above the lowest one in the way
+      }
+      var col = others.filter((o) => near(o, x, W));
+      x = col.length ? Math.min.apply(null, col.map((o) => o.x)) - gap - W : x - W;   // the next column to the left
+    }
+    return { x: r.right - W, y: r.bottom - H };                          // no free spot: the corner, as before
+  },
+
 
   // --- Per-region click-through (auto) ---
   // Deprecated aliases — clickThroughAuto/stopClickThroughAuto now forward to the native

@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -38,6 +38,8 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
 | `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
+| `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray()` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**, also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
+| `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+) |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
 
 ```javascript
@@ -72,7 +74,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
 5. **Sized and placed on purpose:** the window is the panel plus the 24px margin on each side, never
    the whole screen. The first time, the app puts itself where it belongs, e.g. the bottom-right corner of the
    work area (`monitorInfo()` `rcWork`); after that it opens **where the user left it** (save the position,
-   code below). Two apps that always take the same corner open exactly on top of each other.
+   code below). Two apps that always take the same corner open exactly on top of each other: on the first
+   start take `OnFramer.freeSpot(rcWork, W, H, await OnFramer.appWindows())` instead of the bare corner (the
+   starter does; keep the corner when `appWindows` is missing or rejects).
    `setPosition`/`monitorInfo` are physical pixels: physical = CSS px × `devicePixelRatio`. An installed app
    also opens at `"window": {"width", "height"}` from `onframer-pack.json` (the whole window incl. the margin,
    in CSS px) before the page moves it.
@@ -210,7 +214,9 @@ Real examples with this look: https://examples.onframer.io (the widget gallery).
 onframer-cli dev <folder>
 ```
 Serves the folder on `http://127.0.0.1:5178/`, opens it as a `--widget` with DevTools and reloads on
-every save (installed with the Manager). Use it instead of `file://`: a `file://` page has no origin,
+every save (installed with the Manager). Uncaught page errors show up in its output as `[page error] …
+(scripts.js:12)`: a blank window usually has one there. When the page sizes its window, dev prints the size
+and writes it as `"window"` into `onframer-pack.json` (if the file has none yet). Use it instead of `file://`: a `file://` page has no origin,
 so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge closes with code 4003.
 
 ## Where the app lives (install it in the Manager)
@@ -229,16 +235,19 @@ onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); aga
 onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 ```
 The first install writes `onframer-pack.json` (id from the folder, name from the page `<title>`, version,
-permissions; a UTF-8 BOM from Windows PowerShell's `Set-Content -Encoding utf8` is fine). It does not write
-`"window"`: add `"window": {"width": W, "height": H}` yourself (the whole window incl. the transparent margin,
-CSS px: the panel + 48; a native-glass app writes that same fallback size) so the Manager opens the installed
-app at that size. Its `version` is the one
+permissions; a UTF-8 BOM from Windows PowerShell's `Set-Content -Encoding utf8` is fine). `"window"` (the
+size the Manager opens the installed app at, CSS px, the whole window incl. the transparent margin) comes from
+`onframer-cli dev`: run the app there once before installing and it writes the size the page gave its window
+(`apps install` also takes it from the last dev run of that folder). Without one, write
+`"window": {"width": W, "height": H}` yourself: the panel + 48 (a native-glass app writes that same fallback
+size). Its `version` is the one
 installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
 after Yes). The installed app gets
 **only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
 (notify, storage…), `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`),
 `desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`…, `systemBridge` (the `cpu`/`memory`/
-`network` providers), `aiBridge`. `permissions.topics`: the desktopBridge pushes it listens to, `nowPlaying`
+`network` providers), `aiBridge`. `permissions.topics`: the desktopBridge pushes it listens to, `clipboard`
+(`db.onClipboard`, with `desktopBridge:clipboard`), `nowPlaying`
 (the `media` provider, `db.on("nowPlaying")`), `audio`, `vdesk`, `tiling`, `pause` (`onframer-power.js`),
 `keys`/`mouse`. `apps install` adds what the code uses (also across files, and the providers you subscribe);
 `onframer-cli dev` warns when the page uses one the file doesn't list. A refused topic reaches the providers'
@@ -330,11 +339,11 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
-db.onStatus((up) => banner.hidden = up);                  // show "enable the plugin" when down
+db.onStatus((up) => banner.hidden = up);                  // show "enable the plugin" when down (first call runs after this script)
 await db.call("notify", { app: "MyApp", title: "Done", body: "Export finished" }); // app = sender name
 // The app's own JSON file on disk (user folder, survives updates). Values are strings.
 const { data } = await db.call("storageLoad", { widget: "MyApp" });
@@ -345,7 +354,7 @@ db.on("hotkey", ({ combo }) => toggle());
 const { path } = await db.saveFile({ name: "tasks.json", content: json }); // Save as dialog → file ({canceled:true} if closed)
 await db.wake("systemBridge");                           // start a sleeping on-demand plugin (pages the Manager did not open)
 const { text } = await db.call("clipboard.read");
-const stopClip = db.onClipboard((text) => history.unshift(text)); // new text copied anywhere (polls every 1 s; 1.0.17+)
+const stopClip = db.onClipboard((text) => history.unshift(text), { whileHidden: true }); // every new text copied anywhere
 await db.call("media", { action: "playpause" });          // next | prev | volup | voldown | mute
 const { seconds } = await db.call("idle");                // since the last input anywhere
 const { hex, ctrl } = await db.call("cursorColor");       // pixel under the mouse (EyeDropper is unavailable in CEF)
@@ -368,11 +377,26 @@ db.on("nowPlaying", (t) => show(t.title, t.artist, t.playing));
 ```
 Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect; add yours.
 
+**Apps that live in the tray** (clipboard history, launchers, quick notes; shown by a global hotkey):
+- `db.onClipboard(f)` gets every copy also while the window is hidden: the plugin watches the clipboard and
+  pushes each new text on the `clipboard` topic (build 50+, SDK 1.0.22+). The installed app needs the permission
+  `desktopBridge:clipboard` and the topic `clipboard` (`apps install` adds both). With an older plugin it polls
+  `clipboard.read` instead; pass `{ whileHidden: true }` so it keeps polling while hidden (a hidden page's timers
+  are slowed down, so a push is the only way not to miss copies). Your own `clipboard.write` comes back as a copy:
+  skip that text.
+- Show it with `await OnFramer.restoreFromTray()`, then focus your search box: the window takes the keyboard
+  focus also from a hotkey (Manager build 50+). Hide it with `minimizeToTray()` (Esc). Toggle on
+  `windowState().visible`. Register the hotkey again in `db.onStatus((up) => up && db.hotkeys([...]))`.
+- `db.onStatus(f)` calls `f` the first time right after the current script has run, then on every change, so
+  it may use functions and `let`/`const` declared further down.
+- Full example: https://examples.onframer.io/standalone/ClipboardHistory/ (hotkey, tray, search, pins, export,
+  glass with fallback).
+
 **Auto-pause** (`onframer-power.js`, optional, load it after `onframer.js`): stop animation loops when
 nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
 Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
@@ -387,7 +411,7 @@ it): live data for status bars and dashboards without writing any socket code. E
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
 the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
@@ -466,7 +490,11 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
   `button.blur()` after a volume click.
 - Plugins refuse `file://` pages: serve the folder (`onframer-cli dev <folder>`, or your own plugin).
 - Tray (`OnFramer.tray`, `minimizeToTray`) and desktopBridge need the Manager running. The tray icon is
-  the page favicon (or `tray({ icon })`).
+  the page favicon (or `tray({ icon })`). The tray menu is a plain Windows menu (labels only, no styling,
+  icons or submenus); for a styled one, open your own small panel from the tray `onClick`.
+- Dates and numbers: pages run in the Windows display language (`navigator.language`, `Intl`,
+  `toLocaleString()`, build 50+; before, always en-US). Use `toLocaleString(undefined, …)`, never a fixed
+  `"en-US"`; `onframer.exe --lang=es-ES` forces one.
   In Windows' tray settings every app's icon is listed as "OnFramer Manager" with the page `<title>` as
   its tooltip. `onframer-cli manager restart` restarts it (run it in the user's session, not over SSH): windows
   the Manager opened are reopened from scratch (keep state on disk), windows you started (`dev`, your own
@@ -500,7 +528,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.21-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.22-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
