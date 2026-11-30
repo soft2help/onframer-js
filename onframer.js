@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.23-beta
+ * @version 1.0.24-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,10 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.24-beta: windowState() has `focused` (Windows gives this window the keyboard: it is the
+ *   foreground window; exact on OnFramer build 52+, before that an estimate from document.hasFocus(),
+ *   which stays true for a window that opened behind another app). freeSpot() takes an inset: the
+ *   distance from the work area's edges (12 px is the Backdrop example's look for a glass card).
  * - v1.0.23-beta: skipTaskbar() removes the page's own window from the taskbar and Alt+Tab (tray-only
  *   apps; OnFramer build 51+). minimizeToTray() gives the keyboard back to the window that was in front
  *   before restoreFromTray() (Manager build 51+).
@@ -185,9 +189,17 @@ let OnFramer = {
   // setPosition(s.x, s.y, s.width, s.height) puts the window back where it was.
   // OnFramer builds before 31 don't know Window.GetState: the SDK then works it out from
   // screenX/outerWidth × devicePixelRatio and the IsMinimized/IsMaximized/IsAlwaysOnTop calls.
+  // focused: the window has the keyboard (Windows' foreground window). Builds before 52 don't say it: the
+  // SDK then uses document.hasFocus(), which is also true for a window that never came to the front.
   windowState: () => {
+    var guessFocus = function () {
+      return !!(window.document && typeof document.hasFocus === "function" && document.hasFocus() && !document.hidden);
+    };
     return OnFramer.sendMessage("GetState").then(function (s) {
-      if (s && typeof s === "object" && typeof s.x === "number") return s;
+      if (s && typeof s === "object" && typeof s.x === "number") {
+        if (typeof s.focused !== "boolean") s.focused = guessFocus();
+        return s;
+      }
       var dpr = window.devicePixelRatio || 1;
       var no = function () { return false; };
       return Promise.all([
@@ -198,7 +210,7 @@ let OnFramer = {
         var w = Math.round(window.outerWidth * dpr), h = Math.round(window.outerHeight * dpr);
         return {
           x: Math.round(window.screenX * dpr), y: Math.round(window.screenY * dpr), width: w, height: h,
-          minimized: f[0], maximized: f[1], alwaysOnTop: f[2], visible: !document.hidden,
+          minimized: f[0], maximized: f[1], alwaysOnTop: f[2], visible: !document.hidden, focused: guessFocus(),
           fullscreen: !f[1] && w >= Math.round(screen.width * dpr) && h >= Math.round(screen.height * dpr),
         };
       });
@@ -426,9 +438,13 @@ let OnFramer = {
   },
   // First-start spot for a window W x H (physical px) in the work area r ({left, top, right, bottom}):
   // the bottom-right corner, or the nearest spot above it (then to its left) that no window in `others`
-  // covers. gap: physical px between windows. Returns {x, y}.
-  freeSpot: function (r, W, H, others, gap) {
+  // covers. gap: physical px between windows. inset: physical px kept free along the work area's edges
+  // (a glass card has no transparent margin of its own, so without it the card touches the screen edge).
+  // Returns {x, y}.
+  freeSpot: function (r, W, H, others, gap, inset) {
     gap = gap || 0; others = others || [];
+    inset = inset > 0 ? inset : 0;
+    if (inset) r = { left: r.left + inset, top: r.top + inset, right: r.right - inset, bottom: r.bottom - inset };
     var near = (o, x, w) => x < o.x + o.width + gap && x + w + gap > o.x;
     var over = (x, y) => others.filter((o) => near(o, x, W) && y < o.y + o.height + gap && y + H + gap > o.y);
     for (var x = r.right - W; x >= r.left; ) {
