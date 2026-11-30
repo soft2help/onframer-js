@@ -21,7 +21,7 @@ In PowerShell (not cmd):
 onframer-cli version
 ```
 
-- Prints a build number: installed. Go on. If it also says `Manager not running` (or another command says
+- Prints a build number: installed. Go on. (It prints it with the Manager stopped too.) If it also says `Manager not running` (or another command says
   `OnFramer Manager not running`), OnFramer is installed but its tray app is off: ask the user to run
   `onframer-cli manager start` in their Windows session (not over SSH), or to log in again.
 - `onframer-cli : The term ... is not recognized`: either it isn't installed, or the window was open
@@ -37,85 +37,72 @@ onframer-cli version
   PATH with:
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
 
-## 2. One folder per app
+## 2. One folder per app, copied from the starter
 
-Put each app in its own folder under `%USERPROFILE%\OnFramerApps\<app-name>\` with `index.html` at the
-top. Always give the user the full path and the lines that create and enter it; beginners get lost on
+Each app gets its own folder under `%USERPROFILE%\OnFramerApps\<app-name>\` with `index.html` at the top.
+Start it as a copy of the starter the installer made: the copy brings `CLAUDE.md`/`AGENTS.md`, the
+OnFramer look (`style.css`) and the window placement (`scripts.js`), and the starter stays clean for the
+next app. Always give the user the full path and the lines that create and enter it; beginners get lost on
 "which folder":
 
 ```powershell
-mkdir $env:USERPROFILE\OnFramerApps\my-widget    # "already exists" is fine
+Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app $env:USERPROFILE\OnFramerApps\my-widget
 cd $env:USERPROFILE\OnFramerApps\my-widget
 ```
 
-## 3. Start from this page (and keep the look)
+No starter on this PC (CLI-only install)? Make the folder (`mkdir`) and start from the page below.
 
-**The look is the product.** People choose OnFramer for widgets that look premium and native: see-through,
-rounded, floating over the desktop. A plain opaque box with default HTML controls is a failed result even
-if it works. Every app you build keeps this look unless the user asks otherwise (the full rules with numbers
-are the "Design bar" in [reference.md](reference.md)):
+## 3. Start from this pattern (meet the Design bar)
 
-- transparent window, **one rounded translucent panel** (16–24px radius, hairline border, soft shadow);
-- clicks outside the panel pass through; a drag grip instead of a title bar;
-- Segoe UI Variable, an 8px spacing grid, one accent colour, **custom-styled controls** (never raw
-  browser buttons, inputs or scrollbars), inline SVG icons;
-- hover / active / `:focus-visible` states, 120–200ms transitions, `prefers-reduced-motion`;
-- light **and** dark (`prefers-color-scheme`), readable over a white and a black desktop;
-- no `alert()`/`confirm()`, a friendly empty state; look at it in `onframer-cli dev` before handing it back.
-
-The page below already does all of this: one panel in the bottom-right corner, above every window, and
-clicks anywhere else pass through to the desktop. Adapt it; keep the structure and the look.
+People pick OnFramer for widgets that look **premium and native**: see-through, rounded, light and dark,
+floating over the desktop. A plain opaque box with default HTML controls is a failed result. The
+"Design bar (always)" section of [reference.md](reference.md) has the rules and the CSS tokens; this
+page follows them. Adapt it; keep the structure (the starter's `index.html` + `style.css` +
+`scripts.js` is the same pattern, split in files):
 
 ```html
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>My widget</title>                 <!-- tray tooltip and taskbar name -->
-  <link rel="icon" href="data:,">           <!-- window/tray icon = favicon; data:, avoids a 404 -->
+  <title>My widget</title>                          <!-- tray tooltip, taskbar name, app name -->
+  <link rel="icon" href="data:,">                    <!-- window/tray icon = favicon; data:, avoids a 404 -->
   <style>
-    :root { color-scheme: light dark; --surface: rgba(255,255,255,.82); --line: rgba(0,0,0,.08);
-      --text: #15171c; --muted: #5d6470; --accent: #6b5cff; --ghost: rgba(0,0,0,.06); }
-    @media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.80); --line: rgba(255,255,255,.10);
-      --text: #f2f3f7; --muted: #a3a8b5; --ghost: rgba(255,255,255,.08); } }
-    html, body { margin: 0; background: transparent; overflow: hidden;              /* see-through window */
-      font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
-    .panel { position: fixed; bottom: 24px; right: 24px; width: 320px; padding: 14px 18px 18px;
-      border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
-      box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: in .18s ease-out; }
-    .grip { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-    h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; }
-    p { margin: 0 0 12px; color: var(--muted); }
-    button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer;
-      background: var(--accent); color: #fff; transition: transform .12s ease-out, filter .12s ease-out; }
-    button:hover { filter: brightness(1.08); } button:active { transform: scale(.97); }
-    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    button.icon { background: transparent; color: var(--muted); padding: 6px; display: grid; place-items: center; }
-    button.icon:hover { background: var(--ghost); color: var(--text); filter: none; }
-    @keyframes in { from { opacity: 0; transform: scale(.98); } }
-    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+    :root { color-scheme: light dark; --surface: rgba(255,255,255,.84); --line: rgba(0,0,0,.08);
+      --text: #15171c; --muted: #4b5160; --chip: rgba(0,0,0,.06); }
+    @media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.84);
+      --line: rgba(255,255,255,.10); --text: #f2f3f7; --muted: #b8bdc8; --chip: rgba(255,255,255,.08); } }
+    html, body { margin: 0; background: transparent; overflow: hidden; color: var(--text);
+      font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    .panel { width: 240px; margin: 24px; padding: 12px 16px 16px; border-radius: 20px;
+      background: var(--surface); border: 1px solid var(--line);
+      box-shadow: 0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12); }
+    .grip { -webkit-app-region: drag; cursor: grab; display: flex; align-items: center; }
+    .grip h1 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .grip button { -webkit-app-region: no-drag; width: 28px; height: 28px; border: 0; border-radius: 8px;
+      background: none; color: var(--muted); font: 18px/1 system-ui; cursor: pointer; }
+    .grip button:hover { background: var(--chip); color: var(--text); }
+    .big { margin: 4px 0 0; font-size: 22px; font-weight: 600; }
   </style>
 </head>
 <body>
-  <main class="panel ct-interactive">
-    <header class="grip">
-      <h1>My widget</h1>
-      <button class="icon" onclick="window.close()" aria-label="Close">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      </button>
-    </header>
-    <p>Hello from OnFramer.</p>
-    <button>Do something</button>
-  </main>
+  <div class="panel">
+    <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
+    <p class="big">Hello from OnFramer</p>
+  </div>
   <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/onframer.js"></script>
   <script>
     (async () => {
-      try {                                   // OnFramer is missing in a normal browser
-        const [m] = await OnFramer.monitorInfo();
-        const r = m.rcWork;                   // work area (no taskbar), physical pixels
-        await OnFramer.setPosition(r.left, r.top, r.right - r.left, r.bottom - r.top);
-        await OnFramer.alwaysOnTop();
-        await OnFramer.clickThroughRegions(".ct-interactive");  // only .ct-interactive catches clicks
+      try {                                             // OnFramer is missing in a normal browser
+        // The window = the panel + 24px margin on each side. setPosition/monitorInfo use
+        // physical pixels: CSS px x devicePixelRatio.
+        const dpr = devicePixelRatio, box = document.querySelector(".panel").getBoundingClientRect();
+        const w = Math.round((box.width + 48) * dpr), h = Math.round((box.height + 48) * dpr);
+        const mons = await OnFramer.monitorInfo();
+        const r = (mons.find((m) => m.primary) || mons[0]).rcWork;   // work area (no taskbar)
+        await OnFramer.setPosition(r.right - w, r.bottom - h, w, h);  // bottom-right corner
+        await OnFramer.clickThroughRegions(".panel");    // the transparent margin passes clicks
+        await OnFramer.alwaysOnTop();                    // stay above other windows
       } catch (e) { console.warn("OnFramer:", e); }
     })();
   </script>
@@ -127,11 +114,14 @@ Why each piece is there:
 
 | Piece | Reason |
 |---|---|
-| `background: transparent` + one `.panel` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
-| `setPosition` to `rcWork` | The window opens at 800×600 in the screen centre. A full-work-area window lets CSS place things in screen corners. |
-| `clickThroughRegions` | Everything outside the `.ct-interactive` rectangles passes clicks to whatever is behind (desktop, other apps, taskbar), so a full-screen widget doesn't block the screen. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles of `sel` catch clicks), `clickThroughMask(sel)` (per pixel, for round shapes). |
+| `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
+| `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). |
+| 24px margin + that shadow | The window edge would cut a bigger shadow into a hard line. The window is the panel + 48px. |
+| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. |
+| `.grip` with `-webkit-app-region: drag` | No title bar: the top row moves the window; its buttons are `no-drag`. |
+| `clickThroughRegions(".panel")` | The transparent margin passes clicks to whatever is behind. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles), `clickThroughMask(sel)` (per pixel, for round shapes). |
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
-| No close API | Close with `window.close()` from a button. |
+| `window.close()` | There is no close API. |
 
 ## 4. Run it
 
@@ -146,8 +136,11 @@ browser), `q` quit. Closing that window stops the app, so the user edits files f
 the editor. Options: `--framed` (normal window with a title bar), `--port N`, `--query "a=1"`,
 `--keep-open` (keep serving after the window closes). All: `onframer-cli help`.
 
-**A normal (non-transparent) app window:** give the page an opaque background and run it with
-`onframer-cli dev . --framed`. Skip `setPosition`/`clickThroughRegions` unless you need them.
+**A normal (non-transparent) app window** only when the user asks for one: give the page an opaque
+background and run it with `onframer-cli dev . --framed`.
+
+Before you hand it back, look at it: over a light and a dark background, in light and dark mode (the
+Design bar's last rule).
 
 Do **not** run it as `file:///…/index.html` or by double-clicking: a `file://` page has no origin, and
 the plugins (desktop-bridge, tray, notifications, storage) refuse it (WebSocket close code 4003).
@@ -226,7 +219,7 @@ places, and only two:
 
 | What | Where |
 |---|---|
-| Source (what you edit) | `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` + `onframer-pack.json` |
+| Source (what you edit) | `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` + `onframer-pack.json` (add `"window": {"width", "height"}`: the whole window incl. the margin, CSS px) |
 | Installed (daily use) | a widget pack inside the Manager: `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, opened from the Hub |
 
 When the app works and the user wants it installed, run (or tell them to run) from the app folder (`q` stops `dev` first):

@@ -59,45 +59,71 @@ result, even if it works. Every app you build meets this bar unless the user exp
 1. **Frameless + transparent.** Apps run as `--widget` (`onframer-cli dev` and installed apps always do):
    `html, body { margin: 0; background: transparent; }`. Never paint the whole window.
 2. **One floating panel** (or a few cards): `border-radius: 16–24px`, a translucent tinted surface
-   (dark `rgba(18,20,26,.78)`, light `rgba(255,255,255,.80)`), a 1px hairline border
-   (`rgba(255,255,255,.10)` dark / `rgba(0,0,0,.08)` light) and a soft shadow
-   (`0 12px 40px rgba(0,0,0,.35)`). Keep ~24px of transparent margin around it inside the window so the
-   corners and shadow are never clipped. `backdrop-filter` only blurs the page itself, not the desktop:
-   get the glass look from translucency, not blur.
+   (dark `rgba(18,20,26,.84)`, light `rgba(255,255,255,.84)`), a 1px hairline border
+   (`rgba(255,255,255,.10)` dark / `rgba(0,0,0,.08)` light) and a soft shadow that fits in the margin
+   (`0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12)`). Keep 24px of transparent margin around it
+   inside the window: the shadow fades out within it, so the window edge never cuts it (a bigger shadow
+   needs a bigger margin, or it ends in a hard line). `backdrop-filter` only blurs the page itself, not the
+   desktop: get the glass look from translucency, not blur.
 3. **Clicks go through the empty parts:** `OnFramer.clickThroughRegions('.panel')` (rounded or circular
    shapes: `clickThroughMask`), so the transparent margin never blocks the desktop.
 4. **Movable:** a header or grip with `-webkit-app-region: drag` (its buttons `no-drag`). No title bar.
-5. **Sized and placed on purpose:** the window fits the panel (installed app: `"window": {"width",
-   "height"}` in `onframer-pack.json`, CSS px), and the app puts itself where it belongs, e.g. a corner of
-   the work area (`monitorInfo()` `rcWork`, physical pixels), not the default spot.
+5. **Sized and placed on purpose:** the window is the panel plus the 24px margin on each side, never
+   the whole screen, and the app puts itself where it belongs, e.g. the bottom-right corner of the work area
+   (`monitorInfo()` `rcWork`). `setPosition`/`monitorInfo` are physical pixels: physical = CSS px ×
+   `devicePixelRatio` (code below). An installed app also opens at `"window": {"width", "height"}` from
+   `onframer-pack.json` (the whole window incl. the margin, in CSS px) before the page moves it.
 6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
    one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
    controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars).
 7. **Alive, not busy:** hover, active and `:focus-visible` states on every control; transitions
    120–200ms ease-out; appear with a short fade/scale; respect `prefers-reduced-motion`.
-8. **Light and dark:** follow `prefers-color-scheme`. Text must stay readable (≥ 4.5:1) on the translucent
-   surface over both a white and a black desktop.
+8. **Light and dark:** follow `prefers-color-scheme`, with an accent and an on-accent text colour per
+   theme. Text (muted text too) must stay ≥ 4.5:1 on the translucent surface over both a white and a black
+   desktop: blend the rgba surface over #fff and over #000 and check both. The tokens below pass (light
+   muted 7.9 / 5.5, dark muted 6.0 / 10.0, button text 5.6 light / 7.1 dark); if you change the opacity or
+   a colour, check again. Lower opacity makes the light panel grey and the muted text fail on a black desktop.
 9. **Calm:** no scrollbars at rest, no `alert()`/`confirm()` (inline UI instead), a friendly one-line
    empty state, nothing that blinks for attention.
 10. **Look before you hand it back:** run it with `onframer-cli dev`, check it over a light and a dark
     background, and fix anything that looks like a web page in a box.
 
-Starting point:
+Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
 ```css
-:root { color-scheme: light dark; --surface: rgba(255,255,255,.80); --line: rgba(0,0,0,.08);
-  --text: #15171c; --muted: #5d6470; --accent: #6b5cff; }
-@media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.78); --line: rgba(255,255,255,.10);
-  --text: #f2f3f7; --muted: #a3a8b5; } }
-html, body { margin: 0; background: transparent; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
-.panel { margin: 24px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
-  box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: in .18s ease-out; }
-.grip { -webkit-app-region: drag; cursor: grab; } .grip button { -webkit-app-region: no-drag; }
-button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; background: var(--accent); color: #fff; transition: transform .12s, filter .12s; }
+:root { color-scheme: light dark; --surface: rgba(255,255,255,.84); --line: rgba(0,0,0,.08);
+  --text: #15171c; --muted: #4b5160; --accent: #5b4cf0; --on-accent: #fff; --chip: rgba(0,0,0,.06); }
+@media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.84); --line: rgba(255,255,255,.10);
+  --text: #f2f3f7; --muted: #b8bdc8; --accent: #9a90ff; --on-accent: #0e0c24; --chip: rgba(255,255,255,.08); } }
+html, body { margin: 0; background: transparent; overflow: hidden; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+.panel { width: 280px; margin: 24px; padding: 12px 16px 16px; border-radius: 20px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12); animation: in .18s ease-out; }
+.grip { -webkit-app-region: drag; cursor: grab; display: flex; align-items: center; gap: 4px; }
+.grip button { -webkit-app-region: no-drag; }
+button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; background: var(--accent); color: var(--on-accent);
+  cursor: pointer; transition: transform .12s ease-out, filter .12s ease-out, background-color .12s ease-out; }
 button:hover { filter: brightness(1.08); } button:active { transform: scale(.97); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.icon { width: 28px; height: 28px; padding: 0; border-radius: 8px; display: grid; place-items: center; background: none; color: var(--muted); }
+button.icon:hover { background: var(--chip); color: var(--text); filter: none; }
 @keyframes in { from { opacity: 0; transform: scale(.98); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+```
+Size the window to the panel, put it in the bottom-right corner and let the margin pass clicks through
+(the same code is in the StarterTemplate's `scripts.js`):
+```javascript
+(async () => {
+  try {
+    await document.fonts.ready;                                     // measure with the real font
+    const dpr = devicePixelRatio || 1, box = document.querySelector(".panel").getBoundingClientRect();
+    const W = Math.round((box.width + 48) * dpr), H = Math.round((box.height + 48) * dpr); // + 24px margin each side
+    const mons = await OnFramer.monitorInfo();
+    const r = (mons.find((m) => m.primary) || mons[0]).rcWork;      // work area (no taskbar), physical px
+    await OnFramer.setPosition(r.right - W, r.bottom - H, W, H);
+    await OnFramer.clickThroughRegions(".panel");                   // the transparent margin passes clicks
+    await OnFramer.alwaysOnTop();                                    // only if it should stay above other windows
+  } catch (e) { /* not in OnFramer: a normal browser */ }
+})();
 ```
 Real examples with this look: https://examples.onframer.io (the widget gallery).
 
@@ -116,6 +142,8 @@ so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge 
 and keeps apps across updates. An app has two places, and only two:
 
 - **Source** (what you edit): `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` and `onframer-pack.json`.
+  A new app starts as a copy of the starter (`Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app
+  $env:USERPROFILE\OnFramerApps\<name>`): it brings this guide, the look and the window placement.
 - **Installed** (daily use): a widget pack inside the Manager,
   `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, served at `http://<id>.localhost:9097/w/<id>/`.
 
@@ -123,7 +151,9 @@ and keeps apps across updates. An app has two places, and only two:
 onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); again after changes = update
 onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 ```
-The first install writes `onframer-pack.json` (id, name, version, permissions); its `version` is the one
+The first install writes `onframer-pack.json` (id from the folder, name from the page `<title>`, version,
+permissions); add `"window": {"width": W, "height": H}` (the whole window incl. the transparent margin, CSS px)
+so the Manager opens the installed app at that size. Its `version` is the one
 installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
 after Yes). The installed app gets
 **only the permissions listed there** (the dev page gets all): `desktopBridge` (notify, storage…),
