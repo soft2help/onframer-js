@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.19-beta
+ * @version 1.0.20-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,10 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.20-beta: companion scripts. onframer-power.js no longer pauses for Remote Desktop unless asked
+ *   ({remote: true}); onframer-providers.js takes per-subscription ignore/onPause, has providers.state(),
+ *   calls onError with the topic when the Manager refuses one, and media data carries updatedAt;
+ *   desktop-bridge.js fires db.on("refused") for refused topics. onframer.js itself is unchanged.
  * - v1.0.19-beta: backdrop(opts) puts a native frosted-glass material (acrylic, blur, mica) behind the
  *   transparent page, with DWM rounded corners (Windows 11, OnFramer build 47+). It never rejects:
  *   {ok, applied, method, reason}; applied "none" means draw your own translucent panel.
