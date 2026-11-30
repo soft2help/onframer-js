@@ -50,6 +50,57 @@ await OnFramer.setPosition(w.left, w.top, (w.right - w.left) / 2, w.bottom - w.t
 Multi-monitor grid helpers live in `onframer-utils.js` (`ofScreens.onGrid(...)` + the
 `?ofpos=CxR_S-C-R-A` URL — columns×rows _ screen-col-row-adaptSize).
 
+## Design bar (always)
+
+People choose OnFramer for desktop widgets and apps that look **premium and native**: see-through,
+rounded, light, floating over the desktop. A plain opaque rectangle with default HTML controls is a failed
+result, even if it works. Every app you build meets this bar unless the user explicitly asks otherwise:
+
+1. **Frameless + transparent.** Apps run as `--widget` (`onframer-cli dev` and installed apps always do):
+   `html, body { margin: 0; background: transparent; }`. Never paint the whole window.
+2. **One floating panel** (or a few cards): `border-radius: 16–24px`, a translucent tinted surface
+   (dark `rgba(18,20,26,.78)`, light `rgba(255,255,255,.80)`), a 1px hairline border
+   (`rgba(255,255,255,.10)` dark / `rgba(0,0,0,.08)` light) and a soft shadow
+   (`0 12px 40px rgba(0,0,0,.35)`). Keep ~24px of transparent margin around it inside the window so the
+   corners and shadow are never clipped. `backdrop-filter` only blurs the page itself, not the desktop:
+   get the glass look from translucency, not blur.
+3. **Clicks go through the empty parts:** `OnFramer.clickThroughRegions('.panel')` (rounded or circular
+   shapes: `clickThroughMask`), so the transparent margin never blocks the desktop.
+4. **Movable:** a header or grip with `-webkit-app-region: drag` (its buttons `no-drag`). No title bar.
+5. **Sized and placed on purpose:** the window fits the panel (installed app: `"window": {"width",
+   "height"}` in `onframer-pack.json`, CSS px), and the app puts itself where it belongs, e.g. a corner of
+   the work area (`monitorInfo()` `rcWork`, physical pixels), not the default spot.
+6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+   13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
+   one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
+   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars).
+7. **Alive, not busy:** hover, active and `:focus-visible` states on every control; transitions
+   120–200ms ease-out; appear with a short fade/scale; respect `prefers-reduced-motion`.
+8. **Light and dark:** follow `prefers-color-scheme`. Text must stay readable (≥ 4.5:1) on the translucent
+   surface over both a white and a black desktop.
+9. **Calm:** no scrollbars at rest, no `alert()`/`confirm()` (inline UI instead), a friendly one-line
+   empty state, nothing that blinks for attention.
+10. **Look before you hand it back:** run it with `onframer-cli dev`, check it over a light and a dark
+    background, and fix anything that looks like a web page in a box.
+
+Starting point:
+```css
+:root { color-scheme: light dark; --surface: rgba(255,255,255,.80); --line: rgba(0,0,0,.08);
+  --text: #15171c; --muted: #5d6470; --accent: #6b5cff; }
+@media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.78); --line: rgba(255,255,255,.10);
+  --text: #f2f3f7; --muted: #a3a8b5; } }
+html, body { margin: 0; background: transparent; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+.panel { margin: 24px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: in .18s ease-out; }
+.grip { -webkit-app-region: drag; cursor: grab; } .grip button { -webkit-app-region: no-drag; }
+button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; background: var(--accent); color: #fff; transition: transform .12s, filter .12s; }
+button:hover { filter: brightness(1.08); } button:active { transform: scale(.97); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes in { from { opacity: 0; transform: scale(.98); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+```
+Real examples with this look: https://examples.onframer.io (the widget gallery).
+
 ## Run it while you build
 
 ```
@@ -285,7 +336,8 @@ When building an OnFramer app:
 1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.18-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
-4. For see-through widgets, set transparent CSS background and tell the user to run with `--widget`.
+4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
+   click-through outside it, a drag grip, custom controls, light and dark. It is what OnFramer is for.
 5. Prefer real web APIs (WebGPU, WebRTC, File System Access) over native shims when possible.
 6. For hardware/OS access, design a Node plugin that bridges to the page over WebSocket.
 7. Save app data with desktopBridge `storageSave`/`storageLoad` (or `OnFramer.storage` on a gallery
