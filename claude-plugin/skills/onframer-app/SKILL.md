@@ -90,7 +90,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -123,6 +123,12 @@ Why each piece is there:
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
 | `window.close()` | There is no close API. |
 
+**Even better on Windows 11: native frosted glass.** `await OnFramer.backdrop({ type: "acrylic" })` puts real
+acrylic behind the page (SDK 1.0.19+, OnFramer build 47+). The glass fills the whole window, so then the window
+*is* the card (no 24px margin, no CSS shadow, 8px radius) and the page background drops to a thin wash. It never
+throws: when it returns `applied: "none"`, keep the translucent panel above. Rules: "native glass" in
+[reference.md](reference.md); example: https://examples.onframer.io/standalone/Backdrop/.
+
 ## 4. Run it
 
 ```powershell
@@ -151,7 +157,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with

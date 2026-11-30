@@ -2,8 +2,8 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.18-beta
- * @date 2026-11-26
+ * @version 1.0.19-beta
+ * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
  *
@@ -28,6 +28,9 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.19-beta: backdrop(opts) puts a native frosted-glass material (acrylic, blur, mica) behind the
+ *   transparent page, with DWM rounded corners (Windows 11, OnFramer build 47+). It never rejects:
+ *   {ok, applied, method, reason}; applied "none" means draw your own translucent panel.
  * - v1.0.18-beta: setPosition() keeps the requested size when the move crosses onto a monitor with
  *   another scale (Windows resized the window after the move; the SDK now sends the rect once more).
  * - v1.0.17-beta: desktop-bridge.js db.onClipboard(f) calls f(text) when the clipboard text changes
@@ -234,6 +237,43 @@ let OnFramer = {
       else if (back && back.regions) OnFramer.clickThroughRegions(back.regions);
       return r;
     });
+  },
+
+  // Native frosted glass behind the transparent page (Windows 11, OnFramer build 47+).
+  // opts: {type: "acrylic"|"blur"|"mica"|"mica-alt"|"none", corner: "round"|"small"|"square"|"default",
+  //        method: "auto"|"dwm"|"accent", tint: "#RRGGBBAA", dark: bool}
+  // The material fills the WHOLE window, so the window must be the panel (no outer margin).
+  // Never rejects: resolves {ok, applied, method, reason}. applied === "none" means no material
+  // (reason: not-onframer, unsupported-build, os-too-old, transparency-off, wallpaper, ...), so the
+  // page should paint its own translucent panel. html gets the class "of-backdrop" while one is on.
+  backdrop: (opts) => {
+    var o = opts || {};
+    var clean = function (v, ok, d) { v = String(v == null ? d : v).toLowerCase(); return ok.indexOf(v) >= 0 ? v : d; };
+    var type = clean(o.type, ["acrylic", "blur", "mica", "mica-alt", "none"], "acrylic");
+    var corner = clean(o.corner, ["round", "small", "square", "default"], "round");
+    var method = clean(o.method, ["auto", "dwm", "accent"], "auto");
+    var tint = /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(o.tint || "") ? (o.tint[0] === "#" ? o.tint : "#" + o.tint) : "";
+    var dark = o.dark ? 1 : 0;
+    var mark = function (r) {
+      try {
+        if (typeof document !== "undefined" && document.documentElement) {
+          document.documentElement.classList.toggle("of-backdrop", !!(r && r.ok && r.applied !== "none"));
+        }
+      } catch (e) { /* no DOM */ }
+      return r;
+    };
+    var fail = function (reason) { return mark({ ok: false, applied: "none", method: "none", reason: reason }); };
+    if (typeof window === "undefined" || typeof window.cefQuery !== "function") {
+      return Promise.resolve(fail("not-onframer"));
+    }
+    return OnFramer.sendMessage("SetBackdrop", [type, corner, method, tint, dark].join(",")).then(
+      function (r) {
+        // Builds without Window.SetBackdrop answer every unknown message with an empty string.
+        if (!r || typeof r !== "object" || typeof r.ok !== "boolean") return fail("unsupported-build");
+        return mark(r);
+      },
+      function () { return fail("unsupported-build"); }
+    );
   },
 
   // --- Tray API + minimize-to-tray (via OnframerManager bridge, ws://localhost:9099) ---
