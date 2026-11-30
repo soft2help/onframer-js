@@ -13,7 +13,9 @@
  *   minimized   this widget window is minimized
  *   fullscreen  another app is fullscreen on this page's monitor (game, video, presentation)
  *   battery     the PC runs on battery
- *   remote      Remote Desktop session
+ *   remote      Remote Desktop session. Off by default: the person at the remote screen is looking at
+ *               the widget. A page that wants it passes {remote: true}; the person can also turn it on
+ *               in the Hub (Manager build 47 and later).
  *   locked      the session is locked
  *   covered     this widget window is fully covered by other windows or on another virtual desktop;
  *               for a wallpaper: windows (e.g. a maximized browser) cover the whole work area of its monitor
@@ -21,8 +23,12 @@
  * turns each one on or off in the OnFramer Hub (Settings → Auto-pause). Without the plugin, or in a
  * normal browser, only "hidden" applies.
  *
+ * This file is optional. Without it a page never pauses except while hidden; with it, the providers
+ * (onframer-providers.js) stop while paused too (each subscription can ignore reasons, see there).
+ *
  * opts (all optional):
  *   ignore: ["fullscreen"]    reasons this callback doesn't care about (e.g. a HUD drawn over games)
+ *   remote: true              also pause in a Remote Desktop session (see "remote" above)
  *   wallpaper: true           the page is a live wallpaper (automatic when the URL has #ofmon=x,y,
  *                             which the desktopBridge adds when it starts a wallpaper)
  *   monitor: {x, y}           the monitor's top-left in physical px, if you know it better
@@ -62,7 +68,10 @@
     const r = [];
     const add = (x) => { if (!r.includes(x)) r.push(x); };
     if (state) {
-      (state.reasons || []).forEach(add);
+      // "remote" only when asked for: the page passed {remote: true}, or the plugin is one that leaves it off
+      // unless the person turned it on (v >= 2). Older plugins sent it by default and froze widgets in RDP.
+      const keepRemote = c.remote || Number(state.v) >= 2;
+      (state.reasons || []).forEach((x) => { if (x !== "remote" || keepRemote) add(x); });
       const m = pickMonitor(state.monitors, c.monitor, c.point);
       if (m) { (m.reasons || []).forEach(add); if (c.wallpaper && m.covered) add("covered"); }
       if (c.hwnd && !c.wallpaper) {
@@ -84,18 +93,19 @@
 
   let lastKey = null;
   function update(force) {
-    const all = reasonsFor(bridge, { monitor: ctx.monitor, point: centre(), wallpaper: ctx.wallpaper, hwnd, hidden: !!(doc && doc.hidden) });
+    const all = reasonsFor(bridge, { monitor: ctx.monitor, point: centre(), wallpaper: ctx.wallpaper, hwnd, hidden: !!(doc && doc.hidden), remote: listeners.some((l) => l.remote) });
     try {
       const el = doc && doc.documentElement;
       if (el && el.dataset) { if (all.length) el.dataset.ofPaused = all.join(" "); else delete el.dataset.ofPaused; }
     } catch (e) {}
-    const key = all.join(",");
+    const key = all.join(",") + (bridge && Number(bridge.v) >= 2 ? "|v2" : "");   // v changes who gets "remote"
     if (key === lastKey && !force) return;
     lastKey = key;
     for (const l of listeners.slice()) notify(l, all);
   }
   function notify(l, all) {
-    const reasons = all.filter((x) => !l.ignore.includes(x));
+    const newPlugin = !!(bridge && Number(bridge.v) >= 2);
+    const reasons = all.filter((x) => !l.ignore.includes(x) && (x !== "remote" || l.remote || newPlugin));
     const k = reasons.join(",");
     if (k === l.last) return;
     l.last = k;
@@ -190,7 +200,7 @@
     if (o.wallpaper) ctx.wallpaper = true;
     if (o.monitor && Number.isFinite(o.monitor.x) && Number.isFinite(o.monitor.y)) ctx.monitor = { x: o.monitor.x, y: o.monitor.y };
     if (o.covered === false) ctx.covered = false;
-    const l = { cb, ignore: Array.isArray(o.ignore) ? o.ignore.map(String) : [], last: null };
+    const l = { cb, ignore: Array.isArray(o.ignore) ? o.ignore.map(String) : [], remote: o.remote === true, last: null };
     listeners.push(l);
     start();
     // Asynchronously, so the caller's code after onPause() has run before its callback does.
@@ -199,7 +209,7 @@
   }
 
   function state() {
-    const r = reasonsFor(bridge, { monitor: ctx.monitor, point: centre(), wallpaper: ctx.wallpaper, hwnd, hidden: !!(doc && doc.hidden) });
+    const r = reasonsFor(bridge, { monitor: ctx.monitor, point: centre(), wallpaper: ctx.wallpaper, hwnd, hidden: !!(doc && doc.hidden), remote: listeners.some((l) => l.remote) });
     return { paused: r.length > 0, reasons: r };
   }
 

@@ -11,7 +11,7 @@
  *   network  {rxPerSec, txPerSec, interfaces:[{name, address}]}   systemBridge ("network" topic)
  *   disk     {drives:[{name, label, size, free, used, percent}]}  desktopBridge "drives", every interval (default 60 s)
  *   battery  {supported, level 0-1, charging, chargingTime, dischargingTime}   the browser's Battery API, no plugin
- *   media    {hasSession, app, title, artist, album, playing, positionS, durationS}   desktopBridge "nowPlaying" topic
+ *   media    {hasSession, app, title, artist, album, playing, positionS, durationS, updatedAt}   desktopBridge "nowPlaying" topic
  *   audio    {peak, left, right} 0-1, ~30/s while sound plays     desktopBridge "audio" topic
  *   windows  {foreground:{hwnd, pid, process, title}, windows?}   desktopBridge, every interval (default 1 s);
  *                                                                 {list:true} adds every app window
@@ -20,10 +20,20 @@
  *                                                                 desktopBridge "tiling" topic
  *   weather  {tempC, code, isDay, windKph, place}                 open-meteo.com; opts {lat, lon} or {city}; default every 15 min
  *
+ *   media notes: positionS is the position when the player last reported it, at updatedAt (ms since
+ *   1970, like Date.now()); players report seldom (often only on play, pause or seek), so while playing show
+ *   positionS + (Date.now() - updatedAt) / 1000. The data is what Windows reports for the app: a browser
+ *   playing a bare .mp3 file reports its URL as the title, and album is often "".
+ *
  * opts: interval (ms; for pushed data it is the minimum time between two callbacks), onError(err)
- * (the source is down; it keeps retrying and the callback resumes by itself), plus the provider's own.
- * Nothing runs for a provider nobody subscribed to. While the page is hidden, or paused by
- * onframer-power.js (load it to get that), every source stops and resumes afterwards.
+ * (the source is down, or an installed app lacks the permission or topic it needs: err.message says
+ * which; it keeps retrying and the callback resumes by itself), plus the provider's own.
+ * Nothing runs for a provider nobody subscribed to. While the page is hidden every source stops and
+ * resumes afterwards. onframer-power.js is optional: load it and sources also stop while auto-paused
+ * (fullscreen app, battery, covered...). Per subscription:
+ *   ignore: ["fullscreen"]      pause reasons this subscription keeps running through ("hidden" too)
+ *   onPause({paused, reasons})  called when this subscription stops or starts again because of a pause
+ * OnFramer.providers.state() → {paused, reasons}: why sources are stopped right now.
  *
  *   const rect = await OnFramer.appbar({ edge: "top", size: 32 });   // reserve a screen edge (CSS px)
  *   await OnFramer.appbar(null);                                     // give it back
@@ -114,11 +124,12 @@
   const desktop = makeSource(DESKTOP_URL, {
     open() {
       const topics = Object.keys(topicCount).filter((t) => topicCount[t] > 0);
-      if (topics.length) desktop.send({ id: 0, cmd: "subscribe", args: { topics } });
+      if (topics.length) subscribeTopics(topics);
       for (const s of subs) if (DEF[s.name].poll && s.active) poll(s);
       if (bar.want && bar.lost) { bar.lost = false; applyBar().catch(() => {}); }   // plugin restarted: reserve again
     },
     message(m) {
+      if (m && typeof m.id === "string" && m.id.indexOf("sub:") === 0) return topicsReply(m.id.slice(4).split(","), m);
       if (!m || !m.event) return;
       const name = EVENT_TO[m.event];
       if (name) deliver(name, DEF[name].map ? DEF[name].map(m.data) : m.data);
@@ -158,7 +169,8 @@
       if (o.list) out.windows = (await desktop.call("windows", {}, 8000)).windows || [];
       return out;
     } },
-    media: { source: "desktop", topic: "nowPlaying", interval: 0 },
+    // updatedAt: when the player last reported positionS (Windows tells; 0 or missing → the arrival time).
+    media: { source: "desktop", topic: "nowPlaying", interval: 0, map: (d) => (d && typeof d === "object" && !d.updatedAt ? Object.assign({}, d, { updatedAt: Date.now() }) : d) },
     audio: { source: "desktop", topic: "audio", interval: 0 },
     desktop: { source: "desktop", topic: "vdesk", interval: 0 },
     tiling: { source: "desktop", topic: "tiling", interval: 0 },
@@ -168,6 +180,23 @@
   const EVENT_TO = { nowPlaying: "media", audio: "audio", vdesk: "desktop", tiling: "tiling" };
 
   const anyActive = (name) => [...subs].some((s) => s.name === name && s.active);
+
+  // desktopBridge answers "subscribe" with the topics it accepted. An installed app gets only the topics in
+  // its onframer-pack.json (permissions.topics); a refused one would stay silent forever, so say it.
+  function subscribeTopics(topics) { desktop.send({ id: "sub:" + topics.join(","), cmd: "subscribe", args: { topics } }); }
+  function topicsReply(asked, m) {
+    const got = (m.ok && m.result && Array.isArray(m.result.topics)) ? m.result.topics : null;
+    for (const t of asked) {
+      if (got && got.includes(t)) continue;
+      const why = got ? "desktopBridge refused the \"" + t + "\" topic: an installed app needs it in permissions.topics of onframer-pack.json"
+        : "desktopBridge refused the subscription: " + (m.error || "unknown error");
+      for (const s of subs) {
+        if (!s.active || DEF[s.name].topic !== t || s.refused) continue;
+        s.refused = true; s.down = true;
+        if (s.opts.onError) { try { s.opts.onError(err(why)); } catch (e) {} } else if (global.console) global.console.warn("OnFramer.providers " + s.name + ": " + why);
+      }
+    }
+  }
 
   function deliver(name, value, only) {
     if (value === undefined || value === null) return;
@@ -249,7 +278,7 @@
   // ---- start/stop one subscription's source ----
   function activate(s) {
     if (s.active) return;
-    s.active = true; s.down = false; s.lastAt = 0;
+    s.active = true; s.down = false; s.refused = false; s.lastAt = 0;
     const d = DEF[s.name];
     if (d.source === "battery") return battStart();
     if (d.source === "system") {
@@ -258,7 +287,7 @@
     }
     if (d.source === "desktop") {
       desktop.hold();
-      if (d.topic && (topicCount[d.topic] = (topicCount[d.topic] || 0) + 1) === 1) desktop.send({ id: 0, cmd: "subscribe", args: { topics: [d.topic] } });
+      if (d.topic && (topicCount[d.topic] = (topicCount[d.topic] || 0) + 1) === 1) subscribeTopics([d.topic]);
     }
     if (d.poll) { if (d.source !== "desktop" || desktop.up) poll(s); }      // desktop polls start on open
     else if (cache[s.name] !== undefined && s.name !== "audio") later(() => deliver(s.name, cache[s.name], s));
@@ -285,20 +314,34 @@
     const o = opts || {};
     let interval = Number(o.interval) > 0 ? Number(o.interval) : d.interval;
     if (d.minInterval) interval = Math.max(d.minInterval, interval);
-    const s = { name, cb, opts: o, interval, active: false, lastAt: 0, timer: null, down: false };
+    const s = { name, cb, opts: o, interval, active: false, lastAt: 0, timer: null, down: false,
+      ignore: Array.isArray(o.ignore) ? o.ignore.map(String) : [], pausedBy: "" };
     subs.add(s);
     watchPause();
-    if (!paused) activate(s);
+    applyPause(s);
     return function unsubscribe() { if (subs.delete(s)) deactivate(s); };
   }
 
   // ---- pause while hidden (and with onframer-power.js, while auto-paused) ----
-  let pauseWatched = false, powerPaused = false;
+  let pauseWatched = false, powerReasons = [];
+  function pauseReasons() {
+    const r = powerReasons.slice();
+    if (doc && doc.hidden && !r.includes("hidden")) r.push("hidden");
+    return r;
+  }
+  // Starts or stops one subscription for the current pause reasons, minus the ones it ignores.
+  function applyPause(s) {
+    const reasons = pauseReasons().filter((x) => !s.ignore.includes(x));
+    const key = reasons.join(",");
+    if (reasons.length) deactivate(s); else activate(s);
+    if (key !== s.pausedBy) {
+      s.pausedBy = key;
+      if (s.opts.onPause) { try { s.opts.onPause({ paused: reasons.length > 0, reasons }); } catch (e) { later(() => { throw e; }); } }
+    }
+  }
   function setPaused() {
-    const p = !!((doc && doc.hidden) || powerPaused);
-    if (p === paused) return;
-    paused = p;
-    for (const s of subs) p ? deactivate(s) : activate(s);
+    paused = pauseReasons().length > 0;
+    for (const s of subs) applyPause(s);
   }
   function watchPause() {
     if (pauseWatched) return;
@@ -306,10 +349,11 @@
     if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", setPaused);
     const of = global.OnFramer;
     if (of && typeof of.onPause === "function") {
-      try { of.onPause((st) => { powerPaused = !!st.paused; setPaused(); }); } catch (e) {}
+      try { of.onPause((st) => { powerReasons = (st && st.reasons) || []; setPaused(); }); } catch (e) {}
     }
     setPaused();
   }
+  function state() { const reasons = pauseReasons(); return { paused: reasons.length > 0, reasons }; }
 
   // ---- AppBar: reserve a screen edge for this window ----
   const bar = { want: null, hwnd: 0, rect: null, held: false, lost: false };
@@ -350,7 +394,7 @@
     return applyBar();
   }
 
-  const api = { subscribe, list: () => Object.keys(DEF), _test: { subs, cache, DEF, desktop, system, bar, setPaused } };
+  const api = { subscribe, state, list: () => Object.keys(DEF), _test: { subs, cache, DEF, desktop, system, bar, setPaused } };
   global.OnFramerProviders = api;
   const of = global.OnFramer || (global.OnFramer = {});
   of.providers = api;
