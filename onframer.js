@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.20-beta
+ * @version 1.0.21-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,10 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.21-beta: onframer-providers.js: weather with no location uses the time zone's city;
+ *   {auto: "ip"} opts in to the public IP's city (get.geojs.io); media gets displayTitle (the file name
+ *   when the title is a URL). desktop-bridge media play/pause/next/prev go to the player's media
+ *   session (needs build 49+). onframer.js itself is unchanged.
  * - v1.0.20-beta: companion scripts. onframer-power.js no longer pauses for Remote Desktop unless asked
  *   ({remote: true}); onframer-providers.js takes per-subscription ignore/onPause, has providers.state(),
  *   calls onError with the topic when the Manager refuses one, and media data carries updatedAt;

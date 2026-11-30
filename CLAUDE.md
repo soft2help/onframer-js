@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -70,10 +70,12 @@ result, even if it works. Every app you build meets this bar unless the user exp
    shapes: `clickThroughMask`), so the transparent margin never blocks the desktop.
 4. **Movable:** a header or grip with `-webkit-app-region: drag` (its buttons `no-drag`). No title bar.
 5. **Sized and placed on purpose:** the window is the panel plus the 24px margin on each side, never
-   the whole screen, and the app puts itself where it belongs, e.g. the bottom-right corner of the work area
-   (`monitorInfo()` `rcWork`). `setPosition`/`monitorInfo` are physical pixels: physical = CSS px ×
-   `devicePixelRatio` (code below). An installed app also opens at `"window": {"width", "height"}` from
-   `onframer-pack.json` (the whole window incl. the margin, in CSS px) before the page moves it.
+   the whole screen. The first time, the app puts itself where it belongs, e.g. the bottom-right corner of the
+   work area (`monitorInfo()` `rcWork`); after that it opens **where the user left it** (save the position,
+   code below). Two apps that always take the same corner open exactly on top of each other.
+   `setPosition`/`monitorInfo` are physical pixels: physical = CSS px × `devicePixelRatio`. An installed app
+   also opens at `"window": {"width", "height"}` from `onframer-pack.json` (the whole window incl. the margin,
+   in CSS px) before the page moves it.
 6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
    one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
@@ -95,16 +97,64 @@ result, even if it works. Every app you build meets this bar unless the user exp
 **Optional: native glass** (`OnFramer.backdrop()`, Windows 11). A real frosted material instead of the
 translucent panel. Different page rules, because Windows paints the material over the whole window:
 - The **window is the panel**: size the window to the card, no 24px outer margin, no CSS `box-shadow`
-  (Windows draws the shadow), no click-through margin to set up.
+  (Windows draws the shadow), no click-through margin (`stopClickThroughRegions()`).
 - `border-radius` **8px** with `corner: "round"` (4px with `"small"`) so the page matches the window's own
   rounded corners.
-- The panel background drops to a thin wash, alpha 0–0.2 (`html.of-backdrop .panel { background:
-  rgba(255,255,255,.16) }`, dark `rgba(20,22,28,.18)`), no border. Pick `tint` per theme
-  (`"#f6f7fb30"` light, `"#1c1e2460"` dark) and check text contrast again over a light and a dark desktop.
-- When it answers `applied === "none"` keep the normal translucent panel tokens below: other browsers,
-  older builds, Windows 10 and "Transparency effects" off all land there.
+- The panel background drops to a thin wash and no border, with a `tint` per theme. Use these values, measured
+  over live acrylic on a real Windows 11 PC so muted text stays ≥ 4.5:1 over a white AND a black desktop:
+  light `tint: "#f6f7fb60"` + `--glass: rgba(255,255,255,.24)`, dark `tint: "#1c1e2480"` + `--glass: rgba(20,22,28,.40)`.
+  Worst cases (light theme over a black desktop, dark theme over a white one): text 14.4 / 9.8+, muted 6.4 / 6.5,
+  accent 4.53 / 4.56. Windows greys the material towards the desktop behind it whatever the tint alpha, so a
+  thinner wash fails the accent (light .16: 4.44, dark .16: 3.79). The text tokens are the ones below.
+- When it answers `applied === "none"` use the normal translucent panel (tokens below) with its 24px margin,
+  shadow and click-through: other browsers, older builds, Windows 10, "Transparency effects" off and
+  Remote Desktop sessions without them all land there. So **every glass app has both looks**: the window
+  size, margin, shadow and click-through all switch on `applied` (code below), again when the theme flips.
+- Over Remote Desktop, acrylic draws as a flat tint with square corners and no shadow (the RDP client
+  composes no blur); it looks fine on the real screen.
+- `"window"` in `onframer-pack.json`: write the fallback size (card + 48 px); with glass on the page shrinks
+  the window to the card.
 - One material per app window, not for wallpapers (refused) or full-screen overlays (it switches off
   while the window is fullscreen and comes back after). Example: `/standalone/Backdrop/`.
+
+```css
+.panel { margin: 24px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12); }          /* fallback: the Design bar panel */
+html.of-backdrop .panel { margin: 0; border-radius: 8px; box-shadow: none; border-color: transparent;
+  background: var(--glass); }                                                      /* glass on: the window is the card */
+```
+```javascript
+const dark = matchMedia("(prefers-color-scheme: dark)");
+let glass = false, margin = 0, placed = false;    // margin: CSS px around the card in the window right now
+async function look() {                           // backdrop() never rejects
+  const r = await OnFramer.backdrop({ type: "acrylic", corner: "round", dark: dark.matches,
+    tint: dark.matches ? "#1c1e2480" : "#f6f7fb60" });
+  glass = r.ok && r.applied !== "none";
+  try { glass ? await OnFramer.stopClickThroughRegions() : await OnFramer.clickThroughRegions(".panel"); } catch (e) {}
+  await place();
+}
+async function place() {                          // keeps the card's bottom-right corner where it is
+  try {
+    const dpr = devicePixelRatio || 1, px = (v) => Math.round(v * dpr), m = glass ? 0 : 24;
+    const box = document.querySelector(".panel").getBoundingClientRect();
+    const W = px(box.width + 2 * m), H = px(box.height + 2 * m);
+    let right, bottom;
+    if (!placed) {                                // first time: the corner (or a saved {right, bottom}, see above)
+      const mons = await OnFramer.monitorInfo(), w = (mons.find((x) => x.primary) || mons[0]).rcWork;
+      right = w.right - px(12); bottom = w.bottom - px(12);
+    } else {
+      const s = await OnFramer.windowState();
+      right = s.x + s.width - px(margin); bottom = s.y + s.height - px(margin);
+    }
+    await OnFramer.setPosition(right + px(m) - W, bottom + px(m) - H, W, H);
+    placed = true; margin = m;
+  } catch (e) { /* not in OnFramer */ }
+}
+document.fonts.ready.then(look);
+dark.addEventListener("change", look);           // new tint, and glass may have turned on or off
+new ResizeObserver(() => placed && place()).observe(document.querySelector(".panel"));
+```
+`/standalone/Backdrop/` has the full version (it also saves the corner so the app opens where it was left).
 
 Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
 ```css
@@ -126,8 +176,9 @@ button.icon:hover { background: var(--chip); color: var(--text); filter: none; }
 @keyframes in { from { opacity: 0; transform: scale(.98); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 ```
-Size the window to the panel, put it in the bottom-right corner and let the margin pass clicks through
-(the same code is in the StarterTemplate's `scripts.js`):
+Size the window to the panel, put it in the bottom-right corner the first time and where the user left it
+after that, and let the margin pass clicks through (the StarterTemplate's `scripts.js` has the same code,
+with comments):
 ```javascript
 (async () => {
   try {
@@ -135,10 +186,19 @@ Size the window to the panel, put it in the bottom-right corner and let the marg
     const dpr = devicePixelRatio || 1, box = document.querySelector(".panel").getBoundingClientRect();
     const W = Math.round((box.width + 48) * dpr), H = Math.round((box.height + 48) * dpr); // + 24px margin each side
     const mons = await OnFramer.monitorInfo();
+    let p = null; try { p = JSON.parse(localStorage.getItem("pos")); } catch (e) {}   // {x, y} saved below
+    const onScreen = p && mons.some(({ rcWork: r }) => p.x + W / 2 >= r.left && p.x + W / 2 < r.right && p.y + H / 2 >= r.top && p.y + H / 2 < r.bottom);
     const r = (mons.find((m) => m.primary) || mons[0]).rcWork;      // work area (no taskbar), physical px
-    await OnFramer.setPosition(r.right - W, r.bottom - H, W, H);
+    await OnFramer.setPosition(onScreen ? p.x : r.right - W, onScreen ? p.y : r.bottom - H, W, H);
     await OnFramer.clickThroughRegions(".panel");                   // the transparent margin passes clicks
     await OnFramer.alwaysOnTop();                                    // only if it should stay above other windows
+    let last = "";                                                  // save where the user drags it
+    setInterval(async () => {
+      if (screenX + "," + screenY === last) return;                 // free to read; windowState() only on a change
+      last = screenX + "," + screenY;
+      const s = await OnFramer.windowState();
+      try { localStorage.setItem("pos", JSON.stringify({ x: s.x, y: s.y })); } catch (e) {}
+    }, 2000);
   } catch (e) { /* not in OnFramer: a normal browser */ }
 })();
 ```
@@ -169,8 +229,10 @@ onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); aga
 onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 ```
 The first install writes `onframer-pack.json` (id from the folder, name from the page `<title>`, version,
-permissions); add `"window": {"width": W, "height": H}` (the whole window incl. the transparent margin, CSS px)
-so the Manager opens the installed app at that size. Its `version` is the one
+permissions; a UTF-8 BOM from Windows PowerShell's `Set-Content -Encoding utf8` is fine). It does not write
+`"window"`: add `"window": {"width": W, "height": H}` yourself (the whole window incl. the transparent margin,
+CSS px: the panel + 48; a native-glass app writes that same fallback size) so the Manager opens the installed
+app at that size. Its `version` is the one
 installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
 after Yes). The installed app gets
 **only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
@@ -268,7 +330,7 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
@@ -310,7 +372,7 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
 nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
 Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
@@ -325,7 +387,7 @@ it): live data for status bars and dashboards without writing any socket code. E
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
 the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.20-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
@@ -350,12 +412,21 @@ gets no data otherwise. The last column is what `onframer-pack.json` must list (
 | `windows` | `{foreground:{hwnd, process, title}}`; `{list:true}` adds `windows` | plugins `desktopBridge`, `desktopBridge:windows` |
 | `desktop` | `{current, index, name, project, wallpaper}` virtual desktop | plugins `desktopBridge`, topics `vdesk` |
 | `tiling` | `{wm:"glazewm"\|"komorebi"\|null, workspace, monitors:[{name, focused, workspaces:[{name, focused, displayed, windows}]}]}` (GlazeWM / Komorebi) | plugins `desktopBridge`, topics `tiling` |
-| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}` or `{city}` | nothing (open-meteo.com) |
+| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}`, `{city}`, none = the time zone's city, or `{auto: "ip"}` = the public IP's city (1.0.21+) | nothing (open-meteo.com; `{auto: "ip"}`: get.geojs.io) |
 
 Media: `positionS` is where the player was at `updatedAt` (ms, like `Date.now()`); players report seldom, so
 show `d.playing ? Math.min(d.durationS, d.positionS + (Date.now() - d.updatedAt) / 1000) : d.positionS` and
 redraw every second. The fields are what Windows gets from the app: a browser playing a bare `.mp3` reports
-the file URL as `title`, and `album` is often empty, so fall back to something tidy.
+the address as `title`, often without the scheme (`"soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"`), and
+`album` is often empty. Show `d.displayTitle` (1.0.21+: the file name, `"SoundHelix-Song-1"`, when the title is
+an address or a path; else the title) and fall back to something tidy when it is empty.
+
+Weather "where I am": `navigator.geolocation` never answers in OnFramer (CEF has no location service; it
+times out with code 3). Subscribe with no location and the provider uses the city of the PC's time zone
+(`Europe/Madrid` → Madrid): nothing but that city name leaves the PC. `{auto: "ip"}` finds the city by the
+public IP instead (get.geojs.io, free, no key), which is closer but sends the user's IP to a third party: only
+use it when the user agreed (e.g. a "Use my location" switch). `d.place` says which city. Let the user type a
+city too (`{city}`), and say in the UI that the location is approximate.
 
 **Status bars / docks**: `await OnFramer.appbar({ edge: "top", size: 32 })` reserves that screen edge
 like the taskbar (size in CSS px; maximized windows stop at it) and moves the window onto it;
@@ -389,6 +460,10 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 - Transparency needs `--widget` AND a transparent CSS background.
 - `setPosition` is pixels on the virtual desktop; use `monitorInfo()` for HiDPI/multi-monitor.
 - There is no `close()` API — use `window.close()`. No transparency API — it's `--widget` + CSS.
+- `db.call("media", {action})`: play/pause, next, prev and stop go to the player's media session (build 49+).
+  Volume and mute (and older builds) press a real media key, which also reaches your focused page as a
+  keydown: Chromium then draws the `:focus-visible` ring on the button just clicked. If that bothers you, call
+  `button.blur()` after a volume click.
 - Plugins refuse `file://` pages: serve the folder (`onframer-cli dev <folder>`, or your own plugin).
 - Tray (`OnFramer.tray`, `minimizeToTray`) and desktopBridge need the Manager running. The tray icon is
   the page favicon (or `tray({ icon })`).
@@ -425,7 +500,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.20-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.21-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
