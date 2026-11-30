@@ -50,6 +50,57 @@ await OnFramer.setPosition(w.left, w.top, (w.right - w.left) / 2, w.bottom - w.t
 Multi-monitor grid helpers live in `onframer-utils.js` (`ofScreens.onGrid(...)` + the
 `?ofpos=CxR_S-C-R-A` URL — columns×rows _ screen-col-row-adaptSize).
 
+## Design bar (always)
+
+People choose OnFramer for desktop widgets and apps that look **premium and native**: see-through,
+rounded, light, floating over the desktop. A plain opaque rectangle with default HTML controls is a failed
+result, even if it works. Every app you build meets this bar unless the user explicitly asks otherwise:
+
+1. **Frameless + transparent.** Apps run as `--widget` (`onframer-cli dev` and installed apps always do):
+   `html, body { margin: 0; background: transparent; }`. Never paint the whole window.
+2. **One floating panel** (or a few cards): `border-radius: 16–24px`, a translucent tinted surface
+   (dark `rgba(18,20,26,.78)`, light `rgba(255,255,255,.80)`), a 1px hairline border
+   (`rgba(255,255,255,.10)` dark / `rgba(0,0,0,.08)` light) and a soft shadow
+   (`0 12px 40px rgba(0,0,0,.35)`). Keep ~24px of transparent margin around it inside the window so the
+   corners and shadow are never clipped. `backdrop-filter` only blurs the page itself, not the desktop:
+   get the glass look from translucency, not blur.
+3. **Clicks go through the empty parts:** `OnFramer.clickThroughRegions('.panel')` (rounded or circular
+   shapes: `clickThroughMask`), so the transparent margin never blocks the desktop.
+4. **Movable:** a header or grip with `-webkit-app-region: drag` (its buttons `no-drag`). No title bar.
+5. **Sized and placed on purpose:** the window fits the panel (installed app: `"window": {"width",
+   "height"}` in `onframer-pack.json`, CSS px), and the app puts itself where it belongs, e.g. a corner of
+   the work area (`monitorInfo()` `rcWork`, physical pixels), not the default spot.
+6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+   13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
+   one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
+   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars).
+7. **Alive, not busy:** hover, active and `:focus-visible` states on every control; transitions
+   120–200ms ease-out; appear with a short fade/scale; respect `prefers-reduced-motion`.
+8. **Light and dark:** follow `prefers-color-scheme`. Text must stay readable (≥ 4.5:1) on the translucent
+   surface over both a white and a black desktop.
+9. **Calm:** no scrollbars at rest, no `alert()`/`confirm()` (inline UI instead), a friendly one-line
+   empty state, nothing that blinks for attention.
+10. **Look before you hand it back:** run it with `onframer-cli dev`, check it over a light and a dark
+    background, and fix anything that looks like a web page in a box.
+
+Starting point:
+```css
+:root { color-scheme: light dark; --surface: rgba(255,255,255,.80); --line: rgba(0,0,0,.08);
+  --text: #15171c; --muted: #5d6470; --accent: #6b5cff; }
+@media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.78); --line: rgba(255,255,255,.10);
+  --text: #f2f3f7; --muted: #a3a8b5; } }
+html, body { margin: 0; background: transparent; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+.panel { margin: 24px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: in .18s ease-out; }
+.grip { -webkit-app-region: drag; cursor: grab; } .grip button { -webkit-app-region: no-drag; }
+button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; background: var(--accent); color: #fff; transition: transform .12s, filter .12s; }
+button:hover { filter: brightness(1.08); } button:active { transform: scale(.97); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes in { from { opacity: 0; transform: scale(.98); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+```
+Real examples with this look: https://examples.onframer.io (the widget gallery).
+
 ## Run it while you build
 
 ```
@@ -58,6 +109,40 @@ onframer-cli dev <folder>
 Serves the folder on `http://127.0.0.1:5178/`, opens it as a `--widget` with DevTools and reloads on
 every save (installed with the Manager). Use it instead of `file://`: a `file://` page has no origin,
 so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge closes with code 4003.
+
+## Where the app lives (install it in the Manager)
+
+`onframer.exe` is only the window. Apps live in the **OnFramer Manager** (tray app), which runs the plugins
+and keeps apps across updates. An app has two places, and only two:
+
+- **Source** (what you edit): `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` and `onframer-pack.json`.
+- **Installed** (daily use): a widget pack inside the Manager,
+  `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, served at `http://<id>.localhost:9097/w/<id>/`.
+
+```
+onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); again after changes = update
+onframer-cli apps list | apps open <id> | apps remove <id>
+```
+The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
+**only the permissions listed there** (the dev page gets all): `desktopBridge` (notify, storage…),
+`desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`,
+`:media`, `:files`, `:screen`… `apps install` adds the ones the page uses; `onframer-cli dev` warns when the
+page uses one the file doesn't list. Data saved while testing in `dev` is separate (another origin).
+Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
+`install_app` (below). The Manager shows them a Yes/No window with the permissions; only their click installs it,
+so tell them to answer it. Never try to answer or bypass that window.
+
+## Drive OnFramer from your agent (MCP)
+
+OnFramer ships an MCP server (the mcpBridge plugin). Connect it once, from Windows or from the WSL shell
+Claude Code runs in:
+```
+onframer-cli mcp setup          # in WSL: onframer-cli.cmd mcp setup   (--dry-run shows what it does)
+```
+Then (new session or `/mcp`) you have `list_apps`, `install_app {folder}`, `open_app {id}`, `remove_app {id}`,
+plus `list_widgets`, `open_widget`, `move_widget`, `notify`, `read_system_stats`. Folders can be Windows paths,
+`/mnt/c/...` or WSL paths like `/home/me/app` (opened as `\\wsl.localhost\<distro>\...`). Install and remove
+still ask the user Yes/No in the Manager; a No comes back as `cancelled: true`.
 
 ## Launch arguments
 
@@ -203,11 +288,11 @@ on the GPU. Put the task AFTER the text in the user message (small models ignore
 cap inputs (~4000 chars), and prefer aiBridge on integrated-GPU laptops (local models can hang them).
 ## DRM
 
-Widevine works **out of the box** — the plug-and-play bundles the CDM, so Widevine/EME content
-decrypts and plays like in Chrome. Serve your EME page over `https://` or `http://localhost`
-(EME is blocked on `file://` — opaque origin). To pin/replace the CDM, swap the `WidevineCdm`
-folder next to `onframer.exe` (same layout; there is no switch for another path). Netflix/Disney+ also need a
-commercial VMP-signed license (a contractual gate, not a flag).
+Widevine/EME content decrypts and plays like in Chrome once **Protected video** is on: OnFramer doesn't ship
+Google's CDM, it copies the one from the user's own Chrome or Edge. Check and turn it on with
+`onframer-cli drm status` / `onframer-cli drm enable` (or Hub > Settings > Protected video), then reopen the
+window. Serve your EME page over `https://` or `http://localhost` (EME is blocked on `file://` — opaque origin).
+Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, not a flag).
 
 ## Gotchas (read these)
 
@@ -220,17 +305,23 @@ commercial VMP-signed license (a contractual gate, not a flag).
 - Tray (`OnFramer.tray`, `minimizeToTray`) and desktopBridge need the Manager running. The tray icon is
   the page favicon (or `tray({ icon })`).
   In Windows' tray settings every app's icon is listed as "OnFramer Manager" with the page `<title>` as
-  its tooltip. `onframer-cli manager restart` restarts it; pages using desktop-bridge.js and `tray()` reconnect.
+  its tooltip. `onframer-cli manager restart` restarts it (run it in the user's session, not over SSH): windows
+  the Manager opened are reopened from scratch (keep state on disk), windows you started (`dev`, your own
+  onframer.exe) keep running and reconnect through desktop-bridge.js and `tray()`.
   `onframer-cli plugins list` / `plugins enable <name>` manage plugins from a terminal; `plugins wake <name>`
   starts a sleeping plugin for a script with no page open; `onframer-cli version` shows the installed build.
+- Several windows in one app: one page per window (each its own `<title>`), talking through webSocketServer;
+  open extra windows with `onframer-cli widgets open "<url>"`. Each page gets its own tray icon and
+  `restoreFromTray()` brings back that page's window (build 35+). https://docs.onframer.io/#complete-app-multi
 - Plugin settings (port, `"host": "0.0.0.0"` to open one to the LAN) go in `settings.json` in the plugin's data
   folder (`%APPDATA%\OnFramer\<install id>\plugins\<name>\`), never in its `config.json` (updates replace it).
 - To show a third-party site that refuses iframes, or restyle it: Proxy `settings.json`
   `"sites": [{ "host": "bbc.com", "allowFraming": true, "css": "header{display:none}", "js": "..." }]`
   (https://docs.onframer.io/#use-proxy). Don't tell users to install the Proxy certificate in Windows:
   widgets the Manager opens already trust it.
-- Two `onframer.exe` with the same `--user-data-dir` share one process (the second window ignores its own
-  flags): give each its own folder.
+- Two `onframer.exe` with the same `--cache-path` share one process (without it they all use the `cache` folder
+  next to the exe), and the second window ignores its own flags: give each its own `--user-data-dir` AND
+  `--cache-path`.
 - clickThroughRegions/Mask switch mode on mouse movement: in test scripts, move the pointer with real
   input (SendInput/mouse_event, Playwright) before clicking; SetCursorPos is not seen. Hover ~1 s before
   a click, and drag a `-webkit-app-region: drag` grip slowly (press, wait ~0.5 s, move in small steps):
@@ -245,16 +336,20 @@ When building an OnFramer app:
 1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.18-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
-4. For see-through widgets, set transparent CSS background and tell the user to run with `--widget`.
+4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
+   click-through outside it, a drag grip, custom controls, light and dark. It is what OnFramer is for.
 5. Prefer real web APIs (WebGPU, WebRTC, File System Access) over native shims when possible.
 6. For hardware/OS access, design a Node plugin that bridges to the page over WebSocket.
 7. Save app data with desktopBridge `storageSave`/`storageLoad` (or `OnFramer.storage` on a gallery
    widget page), not only localStorage. Export with `db.saveFile` (Save as dialog); Chromium's
    `showSaveFilePicker` can abort in small widgets.
 8. Tell the user to run the app with `onframer-cli dev <folder>`, never as `file://`.
+9. Keep the app in `%USERPROFILE%\OnFramerApps\<name>\`; when it works, install it in the Manager with
+   `onframer-cli apps install` or the MCP `install_app` tool (the user clicks Yes), not a shortcut or `file://`.
 
 ## Links
 
 - Docs: https://docs.onframer.io · Examples: https://examples.onframer.io · Releases: https://onframer.io/releases
 - API Playground (try every method): https://examples.onframer.io/standalone/Playground/
 - Starter template: https://examples.onframer.io/standalone/StarterTemplate/
+- Claude Code plugin with this guide as a skill (works in any folder): `/plugin install onframer --marketplace soft2help/onframer-js`

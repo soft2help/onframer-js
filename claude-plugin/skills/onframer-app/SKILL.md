@@ -46,10 +46,23 @@ mkdir $env:USERPROFILE\OnFramerApps\my-widget    # "already exists" is fine
 cd $env:USERPROFILE\OnFramerApps\my-widget
 ```
 
-## 3. Start from this page
+## 3. Start from this page (and keep the look)
 
-A transparent widget: one panel in the bottom-right corner, above every window, and clicks anywhere
-else pass through to the desktop. Adapt it; keep the structure.
+**The look is the product.** People choose OnFramer for widgets that look premium and native: see-through,
+rounded, floating over the desktop. A plain opaque box with default HTML controls is a failed result even
+if it works. Every app you build keeps this look unless the user asks otherwise (the full rules with numbers
+are the "Design bar" in [reference.md](reference.md)):
+
+- transparent window, **one rounded translucent panel** (16–24px radius, hairline border, soft shadow);
+- clicks outside the panel pass through; a drag grip instead of a title bar;
+- Segoe UI Variable, an 8px spacing grid, one accent colour, **custom-styled controls** (never raw
+  browser buttons, inputs or scrollbars), inline SVG icons;
+- hover / active / `:focus-visible` states, 120–200ms transitions, `prefers-reduced-motion`;
+- light **and** dark (`prefers-color-scheme`), readable over a white and a black desktop;
+- no `alert()`/`confirm()`, a friendly empty state; look at it in `onframer-cli dev` before handing it back.
+
+The page below already does all of this: one panel in the bottom-right corner, above every window, and
+clicks anywhere else pass through to the desktop. Adapt it; keep the structure and the look.
 
 ```html
 <!DOCTYPE html>
@@ -59,13 +72,39 @@ else pass through to the desktop. Adapt it; keep the structure.
   <title>My widget</title>                 <!-- tray tooltip and taskbar name -->
   <link rel="icon" href="data:,">           <!-- window/tray icon = favicon; data:, avoids a 404 -->
   <style>
-    html, body { margin: 0; background: transparent; }        /* see-through window */
-    .panel { position: fixed; bottom: 24px; right: 24px; padding: 16px 22px;
-      background: rgba(20,22,30,.9); color: #fff; border-radius: 14px; font: 15px system-ui; }
+    :root { color-scheme: light dark; --surface: rgba(255,255,255,.82); --line: rgba(0,0,0,.08);
+      --text: #15171c; --muted: #5d6470; --accent: #6b5cff; --ghost: rgba(0,0,0,.06); }
+    @media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.80); --line: rgba(255,255,255,.10);
+      --text: #f2f3f7; --muted: #a3a8b5; --ghost: rgba(255,255,255,.08); } }
+    html, body { margin: 0; background: transparent; overflow: hidden;              /* see-through window */
+      font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+    .panel { position: fixed; bottom: 24px; right: 24px; width: 320px; padding: 14px 18px 18px;
+      border-radius: 20px; background: var(--surface); border: 1px solid var(--line);
+      box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: in .18s ease-out; }
+    .grip { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    button { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer;
+      background: var(--accent); color: #fff; transition: transform .12s ease-out, filter .12s ease-out; }
+    button:hover { filter: brightness(1.08); } button:active { transform: scale(.97); }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button.icon { background: transparent; color: var(--muted); padding: 6px; display: grid; place-items: center; }
+    button.icon:hover { background: var(--ghost); color: var(--text); filter: none; }
+    @keyframes in { from { opacity: 0; transform: scale(.98); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <div class="panel ct-interactive">Hello from OnFramer</div>
+  <main class="panel ct-interactive">
+    <header class="grip">
+      <h1>My widget</h1>
+      <button class="icon" onclick="window.close()" aria-label="Close">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <p>Hello from OnFramer.</p>
+    <button>Do something</button>
+  </main>
   <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/onframer.js"></script>
   <script>
     (async () => {
@@ -86,7 +125,7 @@ Why each piece is there:
 
 | Piece | Reason |
 |---|---|
-| `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
+| `background: transparent` + one `.panel` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
 | `setPosition` to `rcWork` | The window opens at 800×600 in the screen centre. A full-work-area window lets CSS place things in screen corners. |
 | `clickThroughRegions` | Everything outside the `.ct-interactive` rectangles passes clicks to whatever is behind (desktop, other apps, taskbar), so a full-screen widget doesn't block the screen. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles of `sel` catch clicks), `clickThroughMask(sel)` (per pixel, for round shapes). |
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
@@ -232,4 +271,4 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 2. The exact PowerShell lines to run, starting with the `cd`.
 3. What they should see, and how to stop it (`q` in the PowerShell window).
 4. How to install it in the Manager when they're happy with it (`onframer-cli apps install` or MCP `install_app`; they click Yes).
-5. Anything you could not verify.
+5. Anything you could not verify, and whether the app meets the look (panel, transparency, light/dark).
