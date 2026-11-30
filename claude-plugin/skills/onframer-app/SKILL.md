@@ -21,7 +21,9 @@ In PowerShell (not cmd):
 onframer-cli version
 ```
 
-- Prints a build number: installed. Go on.
+- Prints a build number: installed. Go on. If it also says `Manager not running` (or another command says
+  `OnFramer Manager not running`), OnFramer is installed but its tray app is off: ask the user to run
+  `onframer-cli manager start` in their Windows session (not over SSH), or to log in again.
 - `onframer-cli : The term ... is not recognized`: either it isn't installed, or the window was open
   before the install. Try a new PowerShell window first. To install (per user, no admin, ~1 minute,
   press Enter to every question):
@@ -236,13 +238,15 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 
 - **You can't click Yes for them.** Say they must answer the Manager's window; never try to answer or bypass it.
 - With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
-  `open_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a WSL path like
-  `/home/me/app`. A No in the Manager comes back as `cancelled: true`.
+  `open_app {id}`, `close_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
+  WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true`. Every tool and the scope
+  it needs: reference.md, or https://docs.onframer.io/#onframer-cli-mcp.
 - Not connected yet? One command, in PowerShell or in the WSL shell Claude Code runs in:
   `onframer-cli mcp setup` (in WSL: `onframer-cli.cmd mcp setup`; `--dry-run` shows the plan). Then a new
-  session or `/mcp`.
-- Running `apps install` again after a change **updates** the app (same address and data).
-- `apps list`, `apps remove <id>` (asks first, kept in `widgets\.trash`).
+  session or `/mcp`. Another MCP client: `onframer-cli mcp setup --agent <name>` prints its config.
+- Running `apps install` again after a change **updates** the app (same address and data) as the next
+  version; `onframer-pack.json` then says the installed version (it doesn't change on a No).
+- `apps list`, `apps close <id>` (no question), `apps remove <id>` (asks first, kept in `widgets\.trash`).
 - The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
   **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses, and `dev`
   prints `note: this page uses desktopBridge:save … not in onframer-pack.json` when one is missing. Names:
