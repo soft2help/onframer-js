@@ -90,7 +90,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -117,7 +117,7 @@ Why each piece is there:
 | `background: transparent` | Transparency = this CSS + the window opened as `--widget` (`onframer-cli dev` does that). There is no transparency API or `--transparent` flag. |
 | `.panel` tokens | Translucent surface, hairline border, text colours that stay ≥ 4.5:1 over a white AND a black desktop, light and dark. Changing opacity or colours? Check both cases again (reference.md, Design bar). |
 | 24px margin + that shadow | The window edge would cut a bigger shadow into a hard line. The window is the panel + 48px. |
-| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code), or two apps open on top of each other. |
+| `setPosition` to the panel size | The window opens at 800×600 in the screen centre. Size it to the panel (CSS px × `devicePixelRatio`: `monitorInfo`/`setPosition` are physical pixels) and put it in a corner of `rcWork` (screen minus taskbar). Never make it the whole work area. For a real app, use the corner only the first time and then open where the user left it (save the position; reference.md has the code). On that first start take `OnFramer.freeSpot(r, w, h, await OnFramer.appWindows())` when `appWindows` exists (SDK 1.0.22+, catch it), or two apps open on top of each other. |
 | `.grip` with `-webkit-app-region: drag` | No title bar: the top row moves the window; its buttons are `no-drag`. |
 | `clickThroughRegions(".panel")` | The transparent margin passes clicks to whatever is behind. Three levels: `setIgnoreMouseEvents(true)` (whole window), `clickThroughRegions(sel)` (rectangles), `clickThroughMask(sel)` (per pixel, for round shapes). |
 | `try/catch` | Every `OnFramer.*` returns a Promise and throws outside OnFramer. |
@@ -141,7 +141,9 @@ onframer-cli dev .
 ```
 
 It serves the folder on `http://127.0.0.1:5178/`, opens it as a transparent `--widget` with DevTools
-available, and reloads on every save. Keys in that PowerShell window: `r` reload, `d` DevTools (in the
+available, and reloads on every save. Uncaught page errors appear there as `[page error] … (scripts.js:12)`:
+a blank window usually has one. When the page sizes its window, dev writes that size as `"window"` into
+`onframer-pack.json` (the installed app opens at it). Keys in that PowerShell window: `r` reload, `d` DevTools (in the
 browser), `q` quit. Closing that window stops the app, so the user edits files from a second window or
 the editor. Options: `--framed` (normal window with a title bar), `--port N`, `--query "a=1"`,
 `--keep-open` (keep serving after the window closes). All: `onframer-cli help`.
@@ -161,7 +163,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -209,13 +211,22 @@ db.onStatus(async (up) => {                               // register again afte
   if (failed.length) console.warn("taken by another app:", failed);
 });
 let hidden = false;
-db.on("hotkey", () => {
+db.on("hotkey", async () => {
   hidden = !hidden;
-  hidden ? OnFramer.minimizeToTray() : OnFramer.restoreFromTray();
+  if (hidden) return OnFramer.minimizeToTray().catch(() => {});
+  await OnFramer.restoreFromTray().catch(() => {});        // shows it WITH the keyboard focus (Manager build 50+)
+  document.querySelector("input")?.focus();               // then focus your own field
 });
 ```
 
-Hotkeys work only while the page is open (released when it closes).
+Hotkeys work only while the page is open (released when it closes). `db.onStatus(f)` runs `f` the first
+time after the current script has finished, so it may use `let`/`const` declared further down.
+
+**Clipboard history and other tray apps:** `db.onClipboard((text) => add(text), { whileHidden: true })` gets
+every copy, also while the window is hidden in the tray (the plugin pushes them on the `clipboard` topic;
+`apps install` adds the permission `desktopBridge:clipboard` and the topic). Skip the text you wrote yourself
+with `clipboard.write`. The tray menu is a plain Windows menu (labels only). Full example:
+https://examples.onframer.io/standalone/ClipboardHistory/.
 
 Use this desktopBridge storage for apps you build. `OnFramer.storage` is for widgets published in the
 OnFramer gallery; don't use it for a user's own app. For everything else (`db.saveFile`, tray,
@@ -227,7 +238,7 @@ before writing the call: the exact names and arguments are there. Catch every ca
 CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.21-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.22-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const P = OnFramer.providers;
