@@ -10,6 +10,8 @@
 //   await db.saveFile({ name, content });       // Windows "Save as" dialog, writes the file
 //   await db.wake('systemBridge');             // start a sleeping on-demand plugin
 //   const stop = db.onClipboard((text) => ...); // text copied anywhere on the PC (polls)
+//   db.on('refused', ({ topic, message }) => ...); // a topic the plugin refused (an installed app gets only
+//                                              // the topics in permissions.topics of onframer-pack.json)
 //   db.up                                      // true while connected
 //
 // Reconnects on its own (4 s, then backing off to 30 s; every 30 s while hidden; at once when the
@@ -28,12 +30,28 @@
   // Some events arrive under another name than the topic that turns them on. on() takes either.
   const TOPIC = { key: 'keys', click: 'mouse' };
   const EVENTS = { keys: ['key'] };   // on('mouse') stays mouse-only; on('click') turns the mouse topic on
-  const NO_TOPIC = { hotkey: true };   // sent after a hotkeys call, no subscription needed
+  const NO_TOPIC = { hotkey: true, refused: true };   // hotkey: sent after a hotkeys call; refused: ours
 
   function connect(url) {
     url = url || 'ws://127.0.0.1:9093';
     let ws = null, n = 0, up = false, parked = false, warned = false;
-    const wait = new Map(), handlers = {}, status = [];
+    const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {};
+    // The plugin answers "subscribe" with the topics it accepted; say once which ones it refused.
+    function subscribe(sock, topics) {
+      const id = ++n; asked.set(id, topics);
+      sock.send(JSON.stringify({ id, cmd: 'subscribe', args: { topics } }));
+    }
+    function checkTopics(topics, m) {
+      const got = m.ok && m.result && Array.isArray(m.result.topics) ? m.result.topics : null;
+      topics.forEach((topic) => {
+        if ((got && got.indexOf(topic) >= 0) || refused[topic]) return;
+        refused[topic] = true;
+        const message = got ? 'desktopBridge refused the "' + topic + '" topic: an installed app needs it in permissions.topics of onframer-pack.json'
+          : 'desktopBridge refused the subscription: ' + (m.error || 'unknown error');
+        if (handlers.refused) handlers.refused.forEach((f) => { try { f({ topic, message }); } catch (e) {} });
+        else if (global.console) console.warn(message);
+      });
+    }
     const setUp = (v) => { if (v !== up) { up = v; status.forEach((f) => { try { f(up); } catch (e) {} }); } };
 
     // Retry delay while the plugin is down: 4 s, 8 s, 16 s, then every 30 s (dozens of widgets
@@ -57,11 +75,12 @@
         fails = 0;
         setUp(true);
         const topics = topicsOf();
-        if (topics.length) sock.send(JSON.stringify({ id: ++n, cmd: 'subscribe', args: { topics } }));
+        if (topics.length) subscribe(sock, topics);
       };
       sock.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.event) { (handlers[m.event] || []).forEach((f) => { try { f(m.data); } catch (err) {} }); return; }
+        if (asked.has(m.id)) { const t = asked.get(m.id); asked.delete(m.id); checkTopics(t, m); return; }
         const w = wait.get(m.id); if (!w) return;
         wait.delete(m.id); clearTimeout(w.timer); m.ok ? w.ok(m.result) : w.ko(new Error(m.error));
       };
@@ -98,7 +117,7 @@
       on(name, f) {
         (EVENTS[name] || [name]).forEach((ev) => { (handlers[ev] = handlers[ev] || []).push(f); });
         const topics = topicsOf();
-        if (up && topics.length) ws.send(JSON.stringify({ id: ++n, cmd: 'subscribe', args: { topics } }));
+        if (up && topics.length) subscribe(ws, topics);
       },
       // Global hotkeys for this page ("ctrl+alt+t", "ctrl+shift+f9"...). Replaces the page's list;
       // [] removes them. Resolves {registered, failed}; a combo another app holds lands in failed.
