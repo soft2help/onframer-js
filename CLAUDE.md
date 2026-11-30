@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -30,7 +30,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `monitorInfo()` → `object[]` | Monitors with `rcMonitor`/`rcWork` rects in physical pixels (`setPosition` too): multiply CSS sizes by `devicePixelRatio`; `primary: true` on the main one (1.0.14+) |
 | `maximize()` / `restore()` / `minimize()` | Window state |
 | `isMinimized()` / `isMaximized()` / `isAlwaysOnTop()` → `bool` | Query the window state (`isMaximized`/`isAlwaysOnTop` 1.0.16+) |
-| `windowState()` → `{x, y, width, height, minimized, maximized, fullscreen, alwaysOnTop, visible}` | Where the window is now, in physical pixels like `setPosition` (1.0.16+, exact on build 31+; older builds get an estimate from `screenX`). Use it for "move to the next monitor" or to save and restore the position |
+| `windowState()` → `{x, y, width, height, minimized, maximized, fullscreen, alwaysOnTop, visible, focused}` | Where the window is now, in physical pixels like `setPosition` (1.0.16+, exact on build 31+; older builds get an estimate from `screenX`). Use it for "move to the next monitor" or to save and restore the position. `focused`: the window has the keyboard (it is Windows' foreground window; build 52+). Older builds don't send it: SDK 1.0.24+ then fills in `document.hasFocus()`, which is also true for a window that opened behind another app |
 | `fullscreen()` / `exitFullscreen()` | Fullscreen (transparency preserved in `--widget`) |
 | `alwaysOnTop()` / `notAlwaysOnTop()` | Keep above other windows |
 | `mute()` / `unmute()` | Window audio (note: `unmute`, not `unMute`) |
@@ -40,7 +40,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
 | `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray()` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**, also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
 | `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it |
-| `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+) |
+| `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap, inset)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+). `inset` (SDK 1.0.24+): physical px kept free along the screen edges; a glass card has no transparent margin, so pass `px(12)` or it touches the edge (on 1.0.23, shrink `rcWork` by 12 px yourself) |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
 
 ```javascript
@@ -85,7 +85,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
    one accent colour (fills, focus rings and icons; for accent-coloured **text** use `--accent-text`, rule 8).
    Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
-   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars). Tooltips too: no `title=`
+   controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars). Input placeholders use the
+   muted token at full opacity (`::placeholder { color: var(--muted); opacity: 1; }`): Chromium's default grey
+   and any `opacity` below 1 drop under 4.5:1 on the translucent panel. Tooltips too: no `title=`
    (a late, grey Windows tooltip); keep `aria-label` and show a small styled one, e.g.
    `[data-tip]:hover::after { content: attr(data-tip); position: absolute; … }` with a 400ms delay.
 7. **Alive, not busy:** hover, active and `:focus-visible` states on every control; transitions
@@ -149,9 +151,9 @@ async function place() {                          // keeps the card's bottom-rig
     const box = document.querySelector(".panel").getBoundingClientRect();
     const W = px(box.width + 2 * m), H = px(box.height + 2 * m);
     let right, bottom;
-    if (!placed) {                                // first time: the corner (or a saved {right, bottom}, see above)
+    if (!placed) {                                // first time: the corner, 12 px in (or a saved {right, bottom})
       const mons = await OnFramer.monitorInfo(), w = (mons.find((x) => x.primary) || mons[0]).rcWork;
-      right = w.right - px(12); bottom = w.bottom - px(12);
+      right = w.right - px(12); bottom = w.bottom - px(12);   // or freeSpot(w, W, H, others, px(8), px(12)), see below
     } else {
       const s = await OnFramer.windowState();
       right = s.x + s.width - px(margin); bottom = s.y + s.height - px(margin);
@@ -165,6 +167,7 @@ dark.addEventListener("change", look);           // new tint, and glass may have
 new ResizeObserver(() => placed && place()).observe(document.querySelector(".panel"));
 ```
 `/standalone/Backdrop/` has the full version (it also saves the corner so the app opens where it was left).
+`/standalone/ClipboardHistory/` combines it with `freeSpot` (12 px in from the edges) and a tray app's hotkey.
 
 Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
 ```css
@@ -173,6 +176,7 @@ Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, t
 @media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.84); --line: rgba(255,255,255,.10);
   --text: #f2f3f7; --muted: #b8bdc8; --accent: #9a90ff; --accent-text: #aca4ff; --on-accent: #0e0c24; --chip: rgba(255,255,255,.08); } }
 html, body { margin: 0; background: transparent; overflow: hidden; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+::placeholder { color: var(--muted); opacity: 1; }                                  /* passes 4.5:1, like muted text */
 .panel { width: 280px; margin: 24px; padding: 12px 16px 16px; border-radius: 20px; background: var(--surface);
   border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12); animation: in .18s ease-out; }
 .grip { -webkit-app-region: drag; cursor: grab; display: flex; align-items: center; gap: 4px; }
@@ -291,7 +295,8 @@ Then (new session or `/mcp`) you have these tools (an agent sees only the ones i
 
 Folders can be Windows paths, `/mnt/c/...` or WSL paths like `/home/me/app` (opened as
 `\\wsl.localhost\<distro>\...`). Install and remove still ask the user Yes/No in the Manager (it shows the
-folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true` and changes no file. After a
+folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true` with `requested` (the plugins, topics and network the dialog showed; build 52+)
+and changes no file: tell the user what they refused. After a
 Yes, `install_app` returns what it added to `onframer-pack.json` (`addedPermissions`, `addedTopics`,
 `addedNetwork`; everything on a first install) and the whole list (`permissions`): tell the user. `install_app`/`remove_app`
 wait for that answer (progress notifications every 15 s; the question closes as a No after 10 minutes or if
@@ -353,7 +358,7 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
@@ -368,6 +373,7 @@ db.on("hotkey", ({ combo }) => toggle());
 const { path } = await db.saveFile({ name: "tasks.json", content: json }); // Save as dialog → file ({canceled:true} if closed)
 await db.wake("systemBridge");                           // start a sleeping on-demand plugin (pages the Manager did not open)
 const { text } = await db.call("clipboard.read");
+await db.call("clipboard.write", { text: "42" });         // put text on the clipboard (desktopBridge:clipboard)
 const stopClip = db.onClipboard((text) => history.unshift(text), { whileHidden: true }); // every new text copied anywhere
 await db.call("media", { action: "playpause" });          // next | prev | volup | voldown | mute
 const { seconds } = await db.call("idle");                // since the last input anywhere
@@ -400,9 +406,12 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
   skip that text.
 - Show it with `await OnFramer.restoreFromTray()`, then focus your search box: the window takes the keyboard
   focus also from a hotkey (Manager build 50+). Hide it with `minimizeToTray()` (Esc); the keyboard goes back
-  to the app that was in front (Manager build 51+). Register the hotkey again in
-  `db.onStatus((up) => up && db.hotkeys([...]))`. Never keep your own `hidden` flag for the toggle: Esc, the
-  tray menu and other apps change the window behind its back. Ask the window each time:
+  to the window that was in front when it was shown (Manager build 51+). After a Show from the tray menu that is
+  whatever was in front then, which may be another widget, not the app the user typed in before. Register the
+  hotkey again in `db.onStatus((up) => up && db.hotkeys([...]))`. Never keep your own `hidden` flag for the
+  toggle: Esc, the tray menu and other apps change the window behind its back. Ask the window each time, and
+  use its `focused`, not `document.hasFocus()`: a window the Manager (or `open_app`) just opened is visible but
+  often not in front, and `document.hasFocus()` says true anyway, so the first hotkey press would hide it:
   ```javascript
   async function show() {
     try { await OnFramer.restoreFromTray(); } catch (e) {}   // shown WITH the keyboard focus (build 50+)
@@ -410,26 +419,38 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
   }
   async function hide() { try { await OnFramer.minimizeToTray(); } catch (e) {} }
   async function toggle() {                                  // in front with the keyboard → hide; else show
-    let shown = !document.hidden;                            // hidden in the tray, or visible behind another app
-    try { const s = await OnFramer.windowState(); shown = s.visible && !s.minimized; } catch (e) {}
-    shown && document.hasFocus() ? hide() : show();
+    let front = !document.hidden && document.hasFocus();    // a normal browser
+    try {
+      const s = await OnFramer.windowState();               // focused: build 52+; SDK 1.0.24+ fills it in before
+      front = s.visible && !s.minimized && (typeof s.focused === "boolean" ? s.focused : document.hasFocus());
+    } catch (e) {}
+    front ? hide() : show();
   }
   db.on("hotkey", toggle);
   addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   try { if (typeof OnFramer.skipTaskbar === "function") await OnFramer.skipTaskbar(); } catch (e) {} // tray only: no taskbar button
   ```
+- Where a hotkey launcher opens (a calculator, a search, a quick note): like Windows' own launchers, near the top
+  centre of the work area (`x = (rcWork.left + rcWork.right - W) / 2`, `y = rcWork.top + (rcWork.bottom -
+  rcWork.top) / 5`), not in a corner where the eye isn't. Still save where the user drags it and use that next
+  time. A widget that stays on screen (clock, stats) keeps the bottom-right corner / `freeSpot`.
+- Copy a result: `await db.call("clipboard.write", { text })` (permission `desktopBridge:clipboard`; with a
+  clipboard watcher, skip that text when it comes back as a copy).
 - A tray-only app has no taskbar button with `OnFramer.skipTaskbar()` (SDK 1.0.23+, Manager build 51+; it also
   leaves Alt+Tab). Without it, Windows shows one ("OnFramer") while the window is visible.
 - `db.onStatus(f)` calls `f` the first time right after the current script has run, then on every change, so
   it may use functions and `let`/`const` declared further down.
-- Full example: https://examples.onframer.io/standalone/ClipboardHistory/ (hotkey, tray, search, pins, export,
-  glass with fallback).
+- **Start a tray app from https://examples.onframer.io/standalone/ClipboardHistory/** (source in the examples
+  repo, `websites/examples/standalone/ClipboardHistory/`): it is the complete pattern in one place, the hotkey
+  toggle above, Esc to hide, `skipTaskbar`, the tray menu, native glass with the fallback panel, the first
+  start with `freeSpot` 12 px in from the edges, the saved position, `clipboard.write`, storage and export.
+  Keep that structure and replace the content.
 
 **Auto-pause** (`onframer-power.js`, optional, load it after `onframer.js`): stop animation loops when
 nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
 Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
@@ -444,7 +465,7 @@ it): live data for status bars and dashboards without writing any socket code. E
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
 the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.23-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
@@ -554,6 +575,8 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
   (SetCursorPos, `MOUSEEVENTF_ABSOLUTE`) no Windows window drags up or left reliably, OnFramer or not.
   A grip drag is Windows' own window move: the window follows the pointer and stops where the pointer stops
   at the screen edge (it is not clamped). `alwaysOnTop()` works the same in dev and installed apps.
+- UI Automation names of tray icons start with a space that Windows adds (`" Calc (Ctrl+Alt+K)"`; OneDrive's
+  too): match test scripts with `-like "*Calc*"` or trim, the tooltip you pass has none.
 - Your own Node plugin: a folder in the user plugins folder (Manager → Configuration → Open plugins
   folder) with `config.json` (`port`, `onDemand`), `index.js`, `start.bat`, `kill.bat`; full example:
   https://docs.onframer.io/#complete-app-plugin
@@ -561,7 +584,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.23-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.24-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
