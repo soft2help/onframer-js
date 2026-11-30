@@ -77,7 +77,21 @@ The first install writes `onframer-pack.json` (id, name, version, permissions). 
 `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`,
 `:media`, `:files`, `:screen`… `apps install` adds the ones the page uses; `onframer-cli dev` warns when the
 page uses one the file doesn't list. Data saved while testing in `dev` is separate (another origin).
-Never install for the user: tell them to run `onframer-cli apps install` and click Yes.
+Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
+`install_app` (below). The Manager shows them a Yes/No window with the permissions; only their click installs it,
+so tell them to answer it. Never try to answer or bypass that window.
+
+## Drive OnFramer from your agent (MCP)
+
+OnFramer ships an MCP server (the mcpBridge plugin). Connect it once, from Windows or from the WSL shell
+Claude Code runs in:
+```
+onframer-cli mcp setup          # in WSL: onframer-cli.cmd mcp setup   (--dry-run shows what it does)
+```
+Then (new session or `/mcp`) you have `list_apps`, `install_app {folder}`, `open_app {id}`, `remove_app {id}`,
+plus `list_widgets`, `open_widget`, `move_widget`, `notify`, `read_system_stats`. Folders can be Windows paths,
+`/mnt/c/...` or WSL paths like `/home/me/app` (opened as `\\wsl.localhost\<distro>\...`). Install and remove
+still ask the user Yes/No in the Manager; a No comes back as `cancelled: true`.
 
 ## Launch arguments
 
@@ -223,11 +237,11 @@ on the GPU. Put the task AFTER the text in the user message (small models ignore
 cap inputs (~4000 chars), and prefer aiBridge on integrated-GPU laptops (local models can hang them).
 ## DRM
 
-Widevine works **out of the box** — the plug-and-play bundles the CDM, so Widevine/EME content
-decrypts and plays like in Chrome. Serve your EME page over `https://` or `http://localhost`
-(EME is blocked on `file://` — opaque origin). To pin/replace the CDM, swap the `WidevineCdm`
-folder next to `onframer.exe` (same layout; there is no switch for another path). Netflix/Disney+ also need a
-commercial VMP-signed license (a contractual gate, not a flag).
+Widevine/EME content decrypts and plays like in Chrome once **Protected video** is on: OnFramer doesn't ship
+Google's CDM, it copies the one from the user's own Chrome or Edge. Check and turn it on with
+`onframer-cli drm status` / `onframer-cli drm enable` (or Hub > Settings > Protected video), then reopen the
+window. Serve your EME page over `https://` or `http://localhost` (EME is blocked on `file://` — opaque origin).
+Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, not a flag).
 
 ## Gotchas (read these)
 
@@ -278,8 +292,8 @@ When building an OnFramer app:
    widget page), not only localStorage. Export with `db.saveFile` (Save as dialog); Chromium's
    `showSaveFilePicker` can abort in small widgets.
 8. Tell the user to run the app with `onframer-cli dev <folder>`, never as `file://`.
-9. Keep the app in `%USERPROFILE%\OnFramerApps\<name>\`; when it works, tell the user to install it in the
-   Manager with `onframer-cli apps install` (they click Yes), not to run it from a shortcut or `file://`.
+9. Keep the app in `%USERPROFILE%\OnFramerApps\<name>\`; when it works, install it in the Manager with
+   `onframer-cli apps install` or the MCP `install_app` tool (the user clicks Yes), not a shortcut or `file://`.
 
 ## Links
 
