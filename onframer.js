@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.22-beta
+ * @version 1.0.23-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,9 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.23-beta: skipTaskbar() removes the page's own window from the taskbar and Alt+Tab (tray-only
+ *   apps; OnFramer build 51+). minimizeToTray() gives the keyboard back to the window that was in front
+ *   before restoreFromTray() (Manager build 51+).
  * - v1.0.22-beta: appWindows() (where the other OnFramer windows are, from the
  *   Manager, build 50+) and freeSpot() so a first start doesn't open on top of another app;
  *   restoreFromTray() also takes the keyboard focus after a global hotkey (Manager build 50+).
@@ -391,6 +394,7 @@ let OnFramer = {
   // Minimize-to-tray: hide the window (a tray icon brings it back).
   // The page's title tells the Manager which OnFramer window to hide or show (the window title is
   // the page title); without it the Manager took the first OnFramer window it found.
+  // The Manager (build 51+) gives the keyboard back to the window that was in front before restoreFromTray().
   minimizeToTray: function () {
     return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "hide", title: (window.document && document.title) || "" })));
   },
@@ -399,6 +403,13 @@ let OnFramer = {
   // in the other app). Focus your search box after it resolves.
   restoreFromTray: function () {
     return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "show", title: (window.document && document.title) || "" })));
+  },
+  // No taskbar button for this window (a tray app: clipboard history, quick notes, launchers), or back with
+  // skipTaskbar(false). The Manager (build 51+) gives the window the tool-window style, so it also leaves
+  // Alt+Tab and stays off the taskbar after minimizeToTray()/restoreFromTray(). Older Managers ignore it.
+  skipTaskbar: function (skip) {
+    var show = skip === false;
+    return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "taskbar", show: show, title: (window.document && document.title) || "" })));
   },
   // Where the OTHER OnFramer windows are (widgets, apps; not this one): [{x, y, width, height}] in physical
   // px, front first. For a first start that should not open on top of another app: pick a free spot.
