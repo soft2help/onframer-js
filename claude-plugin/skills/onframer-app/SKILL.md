@@ -36,25 +36,39 @@ onframer-cli version
   runs the plugins) and a starter at `%USERPROFILE%\OnFramerApps\my-onframer-app`. Old windows reload
   PATH with:
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`
+- From a script, nobody to press Enter: `$env:ONFRAMER_YES=1` first. Over SSH, Windows' OpenSSH runs the command
+  in `cmd.exe`, so wrap it in PowerShell (outer single quotes from a Linux/WSL/macOS shell):
+  `ssh you@pc 'powershell -NoProfile -Command "$env:ONFRAMER_YES=1; iwr -useb https://onframer.io/installer | iex"'`.
+  The Manager itself must then be started in the user's desktop session, not over SSH.
 
-## 2. One folder per app, copied from the starter
+## 2. One folder per app: `onframer-cli new`
 
-Each app gets its own folder under `%USERPROFILE%\OnFramerApps\<app-name>\` with `index.html` at the top.
-Start it as a copy of the starter the installer made: the copy brings `CLAUDE.md`/`AGENTS.md`, the
-OnFramer look (`style.css`) and the window placement (`scripts.js`), and the starter stays clean for the
-next app. Always give the user the full path and the lines that create and enter it; beginners get lost on
-"which folder":
+Each app gets its own folder under `%USERPROFILE%\OnFramerApps\<app-name>\` with `index.html` at the top. Make it
+with `onframer-cli new`: it copies a template that ships with OnFramer (no download, works offline), writes the
+full guide as `CLAUDE.md`/`AGENTS.md`, sets `<title>` (the app name: Hub, tray tooltip, taskbar) and the `<h1>`
+to the name, and never touches an existing folder. Pick the template by what the app is:
+
+| Template | Copy of | For |
+|---|---|---|
+| `starter` (default) | [StarterTemplate](https://examples.onframer.io/standalone/StarterTemplate/) (clock card) | a widget that stays on screen: bottom-right corner, then where the user leaves it |
+| `tray` | [ClipboardHistory](https://examples.onframer.io/standalone/ClipboardHistory/) | a tray app shown by a global hotkey or its tray icon (history, notes) |
+| `launcher` | [Snippets](https://examples.onframer.io/standalone/Snippets/) | a hotkey launcher (search, pick, Enter, Esc) that opens near the top centre |
+
+Always give the user the full path and the lines that create and enter it; beginners get lost on "which folder":
 
 ```powershell
-Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app $env:USERPROFILE\OnFramerApps\my-widget
+onframer-cli new my-widget                        # or: --template tray | --template launcher
 cd $env:USERPROFILE\OnFramerApps\my-widget
 ```
 
-**Then change `<title>` in the copy's `index.html` (and the `<h1>`): the title is the app name** (the Hub, the
-tray tooltip, the taskbar). The starter's "My clock" would become your app's name; `apps install` warns when it
-is still there. Add `<meta name="description" content="…">` too: it becomes the app's description.
+Keep the template's structure (look, placement, glass with its fallback, tray pattern) and replace the content.
+Add `<meta name="description" content="…">`: it becomes the app's description. `tray` and `launcher` also write
+`onframer-pack.json` with `"window": {"startInTray": true}` (section 6).
 
-No starter on this PC (CLI-only install)? Make the folder (`mkdir`) and start from the page below.
+Older OnFramer without `onframer-cli new` (`unknown command: new`)? Copy the installer's starter instead
+(`Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app $env:USERPROFILE\OnFramerApps\my-widget`)
+and change its `<title>` and `<h1>` ("My clock" would become your app's name). No starter either (CLI-only
+install)? Make the folder (`mkdir`) and start from the page below.
 
 ## 3. Start from this pattern (meet the Design bar)
 
@@ -135,7 +149,9 @@ on real acrylic: text ≥ 4.5:1 over a white and a black desktop). It never thro
 `applied: "none"` (other browser, Windows 10, transparency off...), use the translucent panel above with its
 margin, shadow and click-through. Build both: window size, margin, shadow and click-through switch on `applied`,
 again when the theme flips. The code: "native glass" in [reference.md](reference.md); example:
-https://examples.onframer.io/standalone/Backdrop/.
+https://examples.onframer.io/standalone/Backdrop/. The templates read `?noglass` and show the fallback look: check
+both, with `onframer-cli dev . --query noglass` and, once installed, `onframer-cli apps open <id> --query noglass`
+(MCP `open_app {id, query: "noglass"}`).
 
 ## 4. Run it
 
@@ -248,14 +264,16 @@ every copy, also while the window is hidden in the tray (the plugin pushes them 
 `apps install` adds the permission `desktopBridge:clipboard` and the topic). Skip the text you wrote yourself
 with `clipboard.write`. Copy a result with `await db.call("clipboard.write", { text })` (permission
 `desktopBridge:clipboard`). The tray menu is a plain Windows menu (labels only); after a Show from it, Esc gives
-the keyboard to whatever was in front then (maybe another widget).
+the keyboard back to the last app the user had in front (Manager build 53+; before, maybe another widget).
 
-**Start every tray app from ClipboardHistory**
-(https://examples.onframer.io/standalone/ClipboardHistory/, `index.html` + `scripts.js` + `style.css`): the
-whole pattern in one place, this toggle, Esc, `skipTaskbar`, the tray menu, native glass with the fallback panel,
-the first start with `freeSpot` kept 12 px in from the screen edges (a glass card has no margin of its own), the
-saved position, storage. Keep its structure, replace the content. A hotkey launcher (calculator, search, quick
-note) opens near the top centre of the work area like Windows' own launchers, then where the user leaves it.
+**Start every tray app with `onframer-cli new <name> --template tray`** (ClipboardHistory: bottom-right corner)
+**or `--template launcher`** (Snippets: a hotkey launcher near the top centre of the work area, like Windows' own
+launchers, then where the user leaves it). Each is the whole pattern in one place: this toggle, Esc,
+`skipTaskbar`, the tray menu, native glass with the fallback panel (`?noglass`), the first start with
+`freeSpot(…, inset)` kept 12 px in from the screen edges (a glass card has no margin of its own), the saved
+position, the search box focused when it opens (also the first time), storage, and `"window": {"startInTray":
+true}` so the installed app starts hidden in the tray when the Manager reopens it. Keep the structure, replace
+the content.
 
 Use this desktopBridge storage for apps you build. `OnFramer.storage` is for widgets published in the
 OnFramer gallery; don't use it for a user's own app. For everything else (`db.saveFile`, tray,
@@ -301,7 +319,7 @@ places, and only two:
 
 | What | Where |
 |---|---|
-| Source (what you edit) | `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` + `onframer-pack.json` (add `"window": {"width", "height"}`: the whole window incl. the margin, CSS px) |
+| Source (what you edit) | `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` + `onframer-pack.json` (add `"window": {"width", "height"}`: the whole window incl. the margin, CSS px; `"startInTray": true` for a tray app) |
 | Installed (daily use) | a widget pack inside the Manager: `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, opened from the Hub |
 
 When the app works and the user wants it installed, run (or tell them to run) from the app folder (`q` stops `dev` first):
@@ -316,7 +334,7 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   returns what it added (`addedPermissions`, `addedTopics`, `addedNetwork`; everything on a first install) and the
   whole list (`permissions`): tell the user what the app may use.
 - With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
-  `open_app {id}`, `close_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
+  `open_app {id, query}`, `close_app {id}`, `list_apps`, `remove_app {id}`, `reset_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a
   WSL path like `/home/me/app`. A No in the Manager comes back as `cancelled: true` with `requested` (what the
   question asked for; build 52+): tell the user what they refused. `install_app` waits for the
   answer (the question closes as a No after 10 minutes or if the call is cancelled): tell the user to answer it now. Every tool and the scope
@@ -327,6 +345,10 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - Running `apps install` again after a change **updates** the app (same address and data) as the next
   version; `onframer-pack.json` then says the installed version (it doesn't change on a No).
 - `apps list`, `apps close <id>` (no question), `apps remove <id>` (asks first, kept in `widgets\.trash`).
+- `apps open <id> --query noglass` opens it with `?noglass` for that launch (the fallback look; reopens an open app).
+- `"window": {"startInTray": true}` (written by `new --template tray|launcher`): when the Manager reopens the
+  installed app (sign-in, `manager restart`) it starts hidden in the tray; the hotkey or tray icon shows it.
+  Opening it from the Hub or with `apps open` shows it (build 53+).
 - The first install writes `onframer-pack.json` (id, name from `<title>`, description from
   `<meta name="description">`, version, permissions, the hosts the page uses as `permissions.network`). The installed app gets
   **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses (providers too),
@@ -336,7 +358,10 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   `systemBridge` (cpu/memory/network). `permissions.topics`: `nowPlaying` (media), `audio`, `vdesk`, `tiling`,
   `pause` (onframer-power.js), `keys`/`mouse`, `clipboard` (`db.onClipboard`). A missing topic is refused silently by the plugin; the SDK then
   calls `onError` / `db.on("refused", …)`.
-- The installed app has its own data (another origin): what was saved while testing in `dev` stays there.
+- The installed app has its own data (another origin): what was saved while testing in `dev` stays there. Its
+  `storageSave` file is `%APPDATA%\OnFramer\<install id>\widgets\pack-<app id>\storage.json`.
+  `onframer-cli apps reset <id>` (MCP `reset_app`) deletes it, the app's localStorage and its window place after
+  the user's Yes, so it starts like the first time; the app stays installed.
 - Don't send the user to shortcuts, the webServer plugin or `file://` for daily use; `apps install` is the way.
 
 ## Gotchas that cost real users time
