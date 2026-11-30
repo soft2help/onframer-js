@@ -38,7 +38,8 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
 | `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
-| `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray()` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**, also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
+| `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray()` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**, also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
+| `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it |
 | `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+) |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
 
@@ -82,7 +83,8 @@ result, even if it works. Every app you build meets this bar unless the user exp
    in CSS px) before the page moves it.
 6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
-   one accent colour. Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
+   one accent colour (fills, focus rings and icons; for accent-coloured **text** use `--accent-text`, rule 8).
+   Icons as inline SVG (no icon fonts or CDNs that fail offline). Custom-styled
    controls, never raw browser defaults (buttons, inputs, checkboxes, scrollbars). Tooltips too: no `title=`
    (a late, grey Windows tooltip); keep `aria-label` and show a small styled one, e.g.
    `[data-tip]:hover::after { content: attr(data-tip); position: absolute; … }` with a 400ms delay.
@@ -93,6 +95,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
    desktop: blend the rgba surface over #fff and over #000 and check both. The tokens below pass (light
    muted 7.9 / 5.5, dark muted 6.0 / 10.0, button text 5.6 light / 7.1 dark); if you change the opacity or
    a colour, check again. Lower opacity makes the light panel grey and the muted text fail on a black desktop.
+   The accent itself fails as text on the panel (light 3.9 over a black desktop, dark 4.2 over a white one):
+   text in the accent colour (a "Saved" status, a link, a selected label) uses `--accent-text`, light
+   `#4636d2` (7.7 / 5.3) and dark `#aca4ff` (5.2 / 8.6), which also pass on native glass.
 9. **Calm:** no scrollbars at rest, no `alert()`/`confirm()` (inline UI instead), a friendly one-line
    empty state, nothing that blinks for attention.
 10. **Look before you hand it back:** run it with `onframer-cli dev`, check it over a light and a dark
@@ -116,8 +121,9 @@ translucent panel. Different page rules, because Windows paints the material ove
   size, margin, shadow and click-through all switch on `applied` (code below), again when the theme flips.
 - Over Remote Desktop, acrylic draws as a flat tint with square corners and no shadow (the RDP client
   composes no blur); it looks fine on the real screen.
-- `"window"` in `onframer-pack.json`: write the fallback size (card + 48 px); with glass on the page shrinks
-  the window to the card.
+- `"window"` in `onframer-pack.json`: the fallback size (card + 48 px); with glass on the page shrinks
+  the window to the card. `onframer-cli dev` records that fallback size when `html.of-backdrop` is on (it
+  adds the 48 itself), and `apps install` writes it.
 - One material per app window, not for wallpapers (refused) or full-screen overlays (it switches off
   while the window is fullscreen and comes back after). Example: `/standalone/Backdrop/`.
 
@@ -163,9 +169,9 @@ new ResizeObserver(() => placed && place()).observe(document.querySelector(".pan
 Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
 ```css
 :root { color-scheme: light dark; --surface: rgba(255,255,255,.84); --line: rgba(0,0,0,.08);
-  --text: #15171c; --muted: #4b5160; --accent: #5b4cf0; --on-accent: #fff; --chip: rgba(0,0,0,.06); }
+  --text: #15171c; --muted: #4b5160; --accent: #5b4cf0; --accent-text: #4636d2; --on-accent: #fff; --chip: rgba(0,0,0,.06); }
 @media (prefers-color-scheme: dark) { :root { --surface: rgba(18,20,26,.84); --line: rgba(255,255,255,.10);
-  --text: #f2f3f7; --muted: #b8bdc8; --accent: #9a90ff; --on-accent: #0e0c24; --chip: rgba(255,255,255,.08); } }
+  --text: #f2f3f7; --muted: #b8bdc8; --accent: #9a90ff; --accent-text: #aca4ff; --on-accent: #0e0c24; --chip: rgba(255,255,255,.08); } }
 html, body { margin: 0; background: transparent; overflow: hidden; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
 .panel { width: 280px; margin: 24px; padding: 12px 16px 16px; border-radius: 20px; background: var(--surface);
   border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.24), 0 1px 3px rgba(0,0,0,.12); animation: in .18s ease-out; }
@@ -216,7 +222,9 @@ onframer-cli dev <folder>
 Serves the folder on `http://127.0.0.1:5178/`, opens it as a `--widget` with DevTools and reloads on
 every save (installed with the Manager). Uncaught page errors show up in its output as `[page error] …
 (scripts.js:12)`: a blank window usually has one there. When the page sizes its window, dev prints the size
-and writes it as `"window"` into `onframer-pack.json` (if the file has none yet). Use it instead of `file://`: a `file://` page has no origin,
+and remembers it; dev never writes `onframer-pack.json`, the next `apps install` writes that size as `"window"`
+when the file has none. On the first run dev also lists the permissions the page uses (`note: this page uses
+…`). Use it instead of `file://`: a `file://` page has no origin,
 so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge closes with code 4003.
 
 ## Where the app lives (install it in the Manager)
@@ -226,7 +234,10 @@ and keeps apps across updates. An app has two places, and only two:
 
 - **Source** (what you edit): `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` and `onframer-pack.json`.
   A new app starts as a copy of the starter (`Copy-Item -Recurse $env:USERPROFILE\OnFramerApps\my-onframer-app
-  $env:USERPROFILE\OnFramerApps\<name>`): it brings this guide, the look and the window placement.
+  $env:USERPROFILE\OnFramerApps\<name>`): it brings this guide, the look and the window placement. **Change
+  `<title>` in `index.html` first: it is the app name** (Hub, tray tooltip, taskbar); the starter's "My clock"
+  would become your app's name (`apps install` warns). Add `<meta name="description" content="…">` too: it
+  becomes the description in the Hub.
 - **Installed** (daily use): a widget pack inside the Manager,
   `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, served at `http://<id>.localhost:9097/w/<id>/`.
 
@@ -234,15 +245,16 @@ and keeps apps across updates. An app has two places, and only two:
 onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); again after changes = update
 onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 ```
-The first install writes `onframer-pack.json` (id from the folder, name from the page `<title>`, version,
-permissions; a UTF-8 BOM from Windows PowerShell's `Set-Content -Encoding utf8` is fine). `"window"` (the
-size the Manager opens the installed app at, CSS px, the whole window incl. the transparent margin) comes from
-`onframer-cli dev`: run the app there once before installing and it writes the size the page gave its window
-(`apps install` also takes it from the last dev run of that folder). Without one, write
-`"window": {"width": W, "height": H}` yourself: the panel + 48 (a native-glass app writes that same fallback
-size). Its `version` is the one
-installed, and an install of the same version goes in as the next one (1.0.0 → 1.0.1; the file changes only
-after Yes). The installed app gets
+`apps install` writes `onframer-pack.json` **only after the user's Yes** (a No leaves the folder as it was):
+on a first install it creates it (id from the folder, name from the page `<title>`, description from
+`<meta name="description">`, version, permissions, and the outside hosts the page uses as
+`permissions.network`, the same list the Yes/No question shows); later installs add what is new. A UTF-8
+BOM from Windows PowerShell's `Set-Content -Encoding utf8` is fine. `"window"` (the size the Manager opens the
+installed app at, CSS px, the whole window incl. the transparent margin) comes from `onframer-cli dev`: run
+the app there once before installing; dev records the size the page gave its window (with native glass on,
+the fallback size, card + 48) and `apps install` writes it when the file has none. Without a dev run, write
+`"window": {"width": W, "height": H}` yourself: the panel + 48. Its `version` is the one installed, and an
+install of the same version goes in as the next one (1.0.0 → 1.0.1). The installed app gets
 **only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
 (notify, storage…), `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`),
 `desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`…, `systemBridge` (the `cpu`/`memory`/
@@ -250,7 +262,7 @@ after Yes). The installed app gets
 (`db.onClipboard`, with `desktopBridge:clipboard`), `nowPlaying`
 (the `media` provider, `db.on("nowPlaying")`), `audio`, `vdesk`, `tiling`, `pause` (`onframer-power.js`),
 `keys`/`mouse`. `apps install` adds what the code uses (also across files, and the providers you subscribe);
-`onframer-cli dev` warns when the page uses one the file doesn't list. A refused topic reaches the providers'
+`onframer-cli dev` warns when the page uses one the file doesn't list (or, before the file exists, every one). A refused topic reaches the providers'
 `onError` and `db.on("refused", …)`. Data saved while testing in `dev` is separate (another origin): the
 installed app's `storageSave` file is `widgets\pack-<app id>\storage.json`, whatever `widget` name you pass.
 Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
@@ -279,7 +291,9 @@ Then (new session or `/mcp`) you have these tools (an agent sees only the ones i
 
 Folders can be Windows paths, `/mnt/c/...` or WSL paths like `/home/me/app` (opened as
 `\\wsl.localhost\<distro>\...`). Install and remove still ask the user Yes/No in the Manager (it shows the
-folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true`. `install_app`/`remove_app`
+folder and "Requested by: <agent> (MCP)"); a No comes back as `cancelled: true` and changes no file. After a
+Yes, `install_app` returns what it added to `onframer-pack.json` (`addedPermissions`, `addedTopics`,
+`addedNetwork`; everything on a first install) and the whole list (`permissions`): tell the user. `install_app`/`remove_app`
 wait for that answer (progress notifications every 15 s; the question closes as a No after 10 minutes or if
 your client cancels or disconnects): if your client has a short tool timeout, tell the user to answer
 promptly (Claude Code: `MCP_TOOL_TIMEOUT=600000`). A tool refused for a missing scope says the fix:
@@ -385,8 +399,27 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
   are slowed down, so a push is the only way not to miss copies). Your own `clipboard.write` comes back as a copy:
   skip that text.
 - Show it with `await OnFramer.restoreFromTray()`, then focus your search box: the window takes the keyboard
-  focus also from a hotkey (Manager build 50+). Hide it with `minimizeToTray()` (Esc). Toggle on
-  `windowState().visible`. Register the hotkey again in `db.onStatus((up) => up && db.hotkeys([...]))`.
+  focus also from a hotkey (Manager build 50+). Hide it with `minimizeToTray()` (Esc); the keyboard goes back
+  to the app that was in front (Manager build 51+). Register the hotkey again in
+  `db.onStatus((up) => up && db.hotkeys([...]))`. Never keep your own `hidden` flag for the toggle: Esc, the
+  tray menu and other apps change the window behind its back. Ask the window each time:
+  ```javascript
+  async function show() {
+    try { await OnFramer.restoreFromTray(); } catch (e) {}   // shown WITH the keyboard focus (build 50+)
+    document.querySelector("input")?.focus();
+  }
+  async function hide() { try { await OnFramer.minimizeToTray(); } catch (e) {} }
+  async function toggle() {                                  // in front with the keyboard → hide; else show
+    let shown = !document.hidden;                            // hidden in the tray, or visible behind another app
+    try { const s = await OnFramer.windowState(); shown = s.visible && !s.minimized; } catch (e) {}
+    shown && document.hasFocus() ? hide() : show();
+  }
+  db.on("hotkey", toggle);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  try { if (typeof OnFramer.skipTaskbar === "function") await OnFramer.skipTaskbar(); } catch (e) {} // tray only: no taskbar button
+  ```
+- A tray-only app has no taskbar button with `OnFramer.skipTaskbar()` (SDK 1.0.23+, Manager build 51+; it also
+  leaves Alt+Tab). Without it, Windows shows one ("OnFramer") while the window is visible.
 - `db.onStatus(f)` calls `f` the first time right after the current script has run, then on every change, so
   it may use functions and `let`/`const` declared further down.
 - Full example: https://examples.onframer.io/standalone/ClipboardHistory/ (hotkey, tray, search, pins, export,
