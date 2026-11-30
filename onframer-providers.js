@@ -18,12 +18,18 @@
  *   desktop  {current, index, name, project, wallpaper}           desktopBridge "vdesk" topic (virtual desktops)
  *   tiling   {wm:"glazewm"|"komorebi"|null, workspace, monitors:[{name, focused, workspaces:[{name, focused, displayed, windows}]}]}
  *                                                                 desktopBridge "tiling" topic
- *   weather  {tempC, code, isDay, windKph, place}                 open-meteo.com; opts {lat, lon} or {city}; default every 15 min
+ *   weather  {tempC, code, isDay, windKph, place}                 open-meteo.com; opts {lat, lon}, {city}, or nothing
+ *                                                                 (= the time zone's city, nothing leaves the PC but the
+ *                                                                 city name); {auto:"ip"} = the public IP's city via
+ *                                                                 get.geojs.io (sends the IP to a third party: opt-in).
+ *                                                                 Default every 15 min. No keys.
+ *                                                                 navigator.geolocation is NOT available in OnFramer.
  *
  *   media notes: positionS is the position when the player last reported it, at updatedAt (ms since
  *   1970, like Date.now()); players report seldom (often only on play, pause or seek), so while playing show
  *   positionS + (Date.now() - updatedAt) / 1000. The data is what Windows reports for the app: a browser
- *   playing a bare .mp3 file reports its URL as the title, and album is often "".
+ *   playing a bare .mp3 file reports its URL as the title (often without "https://"), and album is often "".
+ *   displayTitle is the title to show: the file name ("SoundHelix-Song-1") when the title is a URL or a path.
  *
  * opts: interval (ms; for pushed data it is the minimum time between two callbacks), onError(err)
  * (the source is down, or an installed app lacks the permission or topic it needs: err.message says
@@ -170,7 +176,9 @@
       return out;
     } },
     // updatedAt: when the player last reported positionS (Windows tells; 0 or missing → the arrival time).
-    media: { source: "desktop", topic: "nowPlaying", interval: 0, map: (d) => (d && typeof d === "object" && !d.updatedAt ? Object.assign({}, d, { updatedAt: Date.now() }) : d) },
+    // displayTitle: a title that is a URL or a file path becomes the file name.
+    media: { source: "desktop", topic: "nowPlaying", interval: 0, map: (d) => (d && typeof d === "object"
+      ? Object.assign({}, d, { updatedAt: d.updatedAt || Date.now(), displayTitle: displayTitle(d.title) }) : d) },
     audio: { source: "desktop", topic: "audio", interval: 0 },
     desktop: { source: "desktop", topic: "vdesk", interval: 0 },
     tiling: { source: "desktop", topic: "tiling", interval: 0 },
@@ -256,21 +264,60 @@
     if (batt) { batt.onchargingchange = batt.onlevelchange = batt.onchargingtimechange = batt.ondischargingtimechange = null; batt = null; }
   }
 
+  // ---- media title: a browser playing a bare file reports its URL ("soundhelix.com/examples/mp3/x.mp3") ----
+  function displayTitle(t) {
+    t = String(t || "").trim();
+    const url = /^[a-z][\w+.-]*:\/\//i.test(t) || /^[a-z]:[\\/]/i.test(t)
+      || /^[\w-]+(\.[\w-]+)+(:\d+)?\/\S*$/i.test(t);              // host/path without a scheme
+    if (!url) return t;
+    let name = t.split(/[?#]/)[0].replace(/[\\/]+$/, "").split(/[\\/]/).pop() || t;
+    try { name = decodeURIComponent(name); } catch (e) { /* keep it */ }
+    return name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_+]+/g, " ").trim() || t;
+  }
+
   // ---- weather (open-meteo.com: free, no key) ----
+  // No {lat, lon} and no {city}: where the PC is. navigator.geolocation never answers in OnFramer (no
+  // location provider in CEF), so by default the city of the time zone (Europe/Madrid → Madrid) through
+  // open-meteo's geocoding. Only with {auto: "ip"} the public IP's city (get.geojs.io, free, no key): that
+  // sends the user's IP to a third party, so the page has to ask for it.
   const places = {};
+  const getJSON = async (url) => { const r = await fetch(url); if (!r.ok) throw err("HTTP " + r.status + " from " + url.split("/")[2]); return r.json(); };
+  async function geocode(city) {
+    if (!places[city]) {
+      const g = await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&name=" + encodeURIComponent(city));
+      const r = g && g.results && g.results[0];
+      if (!r) throw err("city not found: " + city);
+      places[city] = { lat: r.latitude, lon: r.longitude, place: r.name + (r.country_code ? ", " + r.country_code : "") };
+    }
+    return places[city];
+  }
+  function zoneCity() {
+    try {
+      const z = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      return z.includes("/") ? z.split("/").pop().replace(/_/g, " ") : "";
+    } catch (e) { return ""; }
+  }
+  async function here(byIp) {
+    if (byIp && places[" ip"]) return places[" ip"];
+    if (!byIp && places[" zone"]) return places[" zone"];
+    if (byIp) try {
+      const g = await getJSON("https://get.geojs.io/v1/ip/geo.json");
+      const lat = Number(g.latitude), lon = Number(g.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        return (places[" ip"] = { lat, lon, place: (g.city || g.region || "") + (g.city && g.country_code ? ", " + g.country_code : "") });
+      }
+    } catch (e) { /* offline or blocked: try the time zone */ }
+    const city = zoneCity();
+    if (!city) throw err("weather: could not tell where this PC is; pass {city} or {lat, lon}");
+    return (places[byIp ? " ip" : " zone"] = await geocode(city));
+  }
   async function weather(o) {
     let lat = Number(o.lat), lon = Number(o.lon), place = o.place || "";
-    if (!(Number.isFinite(lat) && Number.isFinite(lon))) {
-      if (!o.city) throw err("weather needs {lat, lon} or {city}");
-      if (!places[o.city]) {
-        const g = await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&name=" + encodeURIComponent(o.city))).json();
-        const r = g && g.results && g.results[0];
-        if (!r) throw err("city not found: " + o.city);
-        places[o.city] = { lat: r.latitude, lon: r.longitude, place: r.name + (r.country_code ? ", " + r.country_code : "") };
-      }
-      ({ lat, lon, place } = places[o.city]);
+    if (!(o.lat != null && o.lon != null && Number.isFinite(lat) && Number.isFinite(lon))) {
+      const p = o.city ? await geocode(o.city) : await here(o.auto === "ip");
+      lat = p.lat; lon = p.lon; place = o.place || p.place;
     }
-    const j = await (await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current=temperature_2m,weather_code,is_day,wind_speed_10m&timezone=auto")).json();
+    const j = await getJSON("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current=temperature_2m,weather_code,is_day,wind_speed_10m&timezone=auto");
     const c = (j && j.current) || {};
     return { tempC: c.temperature_2m, code: c.weather_code, isDay: c.is_day === 1, windKph: c.wind_speed_10m, place };
   }
