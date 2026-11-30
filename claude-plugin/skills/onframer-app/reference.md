@@ -412,7 +412,7 @@ gets no data otherwise. The last column is what `onframer-pack.json` must list (
 | `windows` | `{foreground:{hwnd, process, title}}`; `{list:true}` adds `windows` | plugins `desktopBridge`, `desktopBridge:windows` |
 | `desktop` | `{current, index, name, project, wallpaper}` virtual desktop | plugins `desktopBridge`, topics `vdesk` |
 | `tiling` | `{wm:"glazewm"\|"komorebi"\|null, workspace, monitors:[{name, focused, workspaces:[{name, focused, displayed, windows}]}]}` (GlazeWM / Komorebi) | plugins `desktopBridge`, topics `tiling` |
-| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}`, `{city}`, or none = where the PC is (1.0.21+) | nothing (open-meteo.com; no options: get.geojs.io) |
+| `weather` | `{tempC, code, isDay, windKph, place}`; opts `{lat, lon}`, `{city}`, none = the time zone's city, or `{auto: "ip"}` = the public IP's city (1.0.21+) | nothing (open-meteo.com; `{auto: "ip"}`: get.geojs.io) |
 
 Media: `positionS` is where the player was at `updatedAt` (ms, like `Date.now()`); players report seldom, so
 show `d.playing ? Math.min(d.durationS, d.positionS + (Date.now() - d.updatedAt) / 1000) : d.positionS` and
@@ -422,9 +422,11 @@ the address as `title`, often without the scheme (`"soundhelix.com/examples/mp3/
 an address or a path; else the title) and fall back to something tidy when it is empty.
 
 Weather "where I am": `navigator.geolocation` never answers in OnFramer (CEF has no location service; it
-times out with code 3). Subscribe with no location and the provider finds the PC's city by its public IP
-(get.geojs.io, free, no key), else by the time zone (`Europe/Madrid` → Madrid); `d.place` says which city.
-Let the user type a city too (`{city}`), and say in the UI that the location is approximate.
+times out with code 3). Subscribe with no location and the provider uses the city of the PC's time zone
+(`Europe/Madrid` → Madrid): nothing but that city name leaves the PC. `{auto: "ip"}` finds the city by the
+public IP instead (get.geojs.io, free, no key), which is closer but sends the user's IP to a third party: only
+use it when the user agreed (e.g. a "Use my location" switch). `d.place` says which city. Let the user type a
+city too (`{city}`), and say in the UI that the location is approximate.
 
 **Status bars / docks**: `await OnFramer.appbar({ edge: "top", size: 32 })` reserves that screen edge
 like the taskbar (size in CSS px; maximized windows stop at it) and moves the window onto it;
