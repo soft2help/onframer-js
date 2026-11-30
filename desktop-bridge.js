@@ -1,7 +1,8 @@
 // Tiny client for the OnFramer desktopBridge plugin (ws://127.0.0.1:9093).
 //
 //   const db = DesktopBridge.connect();
-//   db.onStatus((up) => ...);                  // true when the plugin is reachable
+//   db.onStatus((up) => ...);                  // true when the plugin is reachable (first call right after
+//                                              // the current script ends, not inside onStatus itself)
 //   await db.call('notify', { title, body });  // rejects if the plugin is not running
 //   db.on('nowPlaying', (np) => ...);          // push events (subscribed automatically)
 //   db.on('key', (k) => ...);                  // global key hook (event "key", topic "keys")
@@ -9,7 +10,8 @@
 //   db.on('hotkey', ({ combo }) => ...);       // fires only for this page's combos
 //   await db.saveFile({ name, content });       // Windows "Save as" dialog, writes the file
 //   await db.wake('systemBridge');             // start a sleeping on-demand plugin
-//   const stop = db.onClipboard((text) => ...); // text copied anywhere on the PC (polls)
+//   const stop = db.onClipboard((text) => ...); // text copied anywhere on the PC, also while the page is
+//                                              // hidden (tray): the plugin pushes it ("clipboard" topic)
 //   db.on('refused', ({ topic, message }) => ...); // a topic the plugin refused (an installed app gets only
 //                                              // the topics in permissions.topics of onframer-pack.json)
 //   db.up                                      // true while connected
@@ -35,7 +37,7 @@
   function connect(url) {
     url = url || 'ws://127.0.0.1:9093';
     let ws = null, n = 0, up = false, parked = false, warned = false;
-    const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {};
+    const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {}, answers = [];
     // The plugin answers "subscribe" with the topics it accepted; say once which ones it refused.
     function subscribe(sock, topics) {
       const id = ++n; asked.set(id, topics);
@@ -43,8 +45,10 @@
     }
     function checkTopics(topics, m) {
       const got = m.ok && m.result && Array.isArray(m.result.topics) ? m.result.topics : null;
+      answers.forEach((f) => { try { f(topics, got); } catch (e) {} });
       topics.forEach((topic) => {
         if ((got && got.indexOf(topic) >= 0) || refused[topic]) return;
+        if (topic === 'clipboard' && !handlers.refused) return;   // onClipboard falls back to polling and says so
         refused[topic] = true;
         const message = got ? 'desktopBridge refused the "' + topic + '" topic: an installed app needs it in permissions.topics of onframer-pack.json'
           : 'desktopBridge refused the subscription: ' + (m.error || 'unknown error');
@@ -112,7 +116,9 @@
 
     return {
       get up() { return up; },
-      onStatus(f) { status.push(f); f(up); },
+      // f(up) now and on every change. "Now" is a microtask: after the script that called onStatus has run
+      // to the end, so f may use functions and let/const declared further down that script.
+      onStatus(f) { status.push(f); Promise.resolve().then(() => { try { f(up); } catch (e) { if (global.console) console.error(e); } }); },
       // on('keys') and on('key') are the same thing: both get the "key" events.
       on(name, f) {
         (EVENTS[name] || [name]).forEach((ev) => { (handlers[ev] = handlers[ev] || []).push(f); });
@@ -130,28 +136,58 @@
       // Start an on-demand plugin that is asleep (e.g. 'systemBridge') and wait until it listens.
       // Needed only for pages the Manager did not open itself (onframer-cli dev, onframer.exe --url).
       wake(name) { return this.call('wakePlugin', { name }, 20000); },
-      // Windows has no "clipboard changed" event for pages, so this polls clipboard.read every
-      // `every` ms (default 1000) while connected and the page is visible, and calls f(text) when
-      // the text differs from the last read. The text already there when it starts is not reported.
-      // Returns a function that stops it.
+      // f(text) for every new text copied anywhere on the PC; the text already there when it starts is not
+      // reported. The plugin watches the clipboard and pushes each copy on the "clipboard" topic, so it keeps
+      // working while the page is hidden (an app that lives in the tray). An installed app needs
+      // "desktopBridge:clipboard" and the topic "clipboard" in onframer-pack.json (apps install adds both).
+      // An older plugin (or an app without the topic) gets polling instead: clipboard.read every `every` ms
+      // (default 1000), only while the page is visible unless opts.whileHidden is true (hidden pages poll
+      // slowly: Chromium throttles their timers). Returns a function that stops it.
       onClipboard(f, opts) {
-        const every = Math.max(250, (opts && opts.every) || 1000);
-        let last = null, stopped = false, timer = null, busy = false;
+        const every = Math.max(250, (opts && opts.every) || 1000), whileHidden = !!(opts && opts.whileHidden);
+        let last = null, stopped = false, timer = null, busy = false, polling = false, said = false;
         const self = this;
-        const tick = () => {
-          if (stopped) return;
-          timer = setTimeout(tick, every);
-          if (!up || busy || (global.document && global.document.hidden)) return;
-          busy = true;
-          self.call('clipboard.read').then((r) => {
-            busy = false;
-            const text = r && typeof r.text === 'string' ? r.text : '';
-            if (last === null) { last = text; return; }
-            if (text !== last) { last = text; if (!stopped) { try { f(text); } catch (e) {} } }
-          }, () => { busy = false; });
+        const report = (text) => {
+          if (stopped || typeof text !== 'string') return;
+          if (last === null) { last = text; return; }
+          if (text !== last) { last = text; try { f(text); } catch (e) { if (global.console) console.error(e); } }
         };
-        tick();
-        return () => { stopped = true; clearTimeout(timer); };
+        // Each push is a new copy (the plugin compares with the text before it).
+        const onPush = (d) => { if (!polling && !stopped && d && typeof d.text === 'string') { try { f(d.text); } catch (e) { if (global.console) console.error(e); } } };
+        const tick = () => {
+          if (stopped || !polling) { timer = null; return; }
+          timer = setTimeout(tick, every);
+          if (!up || busy || (!whileHidden && global.document && global.document.hidden)) return;
+          busy = true;
+          self.call('clipboard.read').then((r) => { busy = false; if (polling) report(r && typeof r.text === 'string' ? r.text : ''); }, () => { busy = false; });
+        };
+        // The subscribe answer says whether the plugin pushes copies; ask again on every (re)connect.
+        const onAnswer = (topics, got) => {
+          if (stopped || topics.indexOf('clipboard') < 0) return;
+          const push = !!(got && got.indexOf('clipboard') >= 0);
+          if (push === !polling) return;
+          polling = !push; last = null;
+          if (polling) {
+            if (!said && global.console) {
+              said = true;
+              console.info('desktopBridge: no "clipboard" topic (an older plugin, or an installed app without "clipboard" in ' +
+                'permissions.topics): polling clipboard.read' + (whileHidden ? '' : ' while the page is visible'));
+            }
+            if (!timer) tick();
+          } else if (timer) { clearTimeout(timer); timer = null; }
+        };
+        answers.push(onAnswer);
+        this.on('clipboard', onPush);
+        return () => {
+          stopped = true; clearTimeout(timer); timer = null;
+          const a = answers.indexOf(onAnswer); if (a >= 0) answers.splice(a, 1);
+          const list = handlers.clipboard || [], i = list.indexOf(onPush);
+          if (i >= 0) list.splice(i, 1);
+          if (!list.length) {
+            delete handlers.clipboard;
+            if (up && ws) { try { ws.send(JSON.stringify({ id: ++n, cmd: 'unsubscribe', args: { topics: ['clipboard'] } })); } catch (e) {} }
+          }
+        };
       },
       call(cmd, args, timeoutMs) {
         return new Promise((ok, ko) => {
