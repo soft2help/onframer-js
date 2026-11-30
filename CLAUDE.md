@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -37,6 +37,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `setIgnoreMouseEvents(ignore, {forward})` | **Whole-window click-through** — when `ignore` is true, clicks pass to the window behind. It pauses a running `clickThroughMask`/`clickThroughRegions` and `false` turns it back on (1.0.16+) |
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
+| `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
 
 ```javascript
@@ -88,6 +89,20 @@ result, even if it works. Every app you build meets this bar unless the user exp
    empty state, nothing that blinks for attention.
 10. **Look before you hand it back:** run it with `onframer-cli dev`, check it over a light and a dark
     background, and fix anything that looks like a web page in a box.
+
+**Optional: native glass** (`OnFramer.backdrop()`, Windows 11). A real frosted material instead of the
+translucent panel. Different page rules, because Windows paints the material over the whole window:
+- The **window is the panel**: size the window to the card, no 24px outer margin, no CSS `box-shadow`
+  (Windows draws the shadow), no click-through margin to set up.
+- `border-radius` **8px** with `corner: "round"` (4px with `"small"`) so the page matches the window's own
+  rounded corners.
+- The panel background drops to a thin wash, alpha 0–0.2 (`html.of-backdrop .panel { background:
+  rgba(255,255,255,.16) }`, dark `rgba(20,22,28,.18)`), no border. Pick `tint` per theme
+  (`"#f6f7fb30"` light, `"#1c1e2460"` dark) and check text contrast again over a light and a dark desktop.
+- When it answers `applied === "none"` keep the normal translucent panel tokens below: other browsers,
+  older builds, Windows 10 and "Transparency effects" off all land there.
+- One material per app window, not for wallpapers (refused) or full-screen overlays (it switches off
+  while the window is fullscreen and comes back after). Example: `/standalone/Backdrop/`.
 
 Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
 ```css
@@ -243,7 +258,7 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.18-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.19-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
@@ -384,7 +399,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.18-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.19-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
