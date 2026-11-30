@@ -188,14 +188,20 @@ places, and only two:
 | Source (what you edit) | `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` + `onframer-pack.json` |
 | Installed (daily use) | a widget pack inside the Manager: `%APPDATA%\OnFramer\<install id>\plugins\widgets\<id>\`, opened from the Hub |
 
-When the app works, tell the user to run, from the app folder (`q` stops `dev` first):
+When the app works and the user wants it installed, run (or tell them to run) from the app folder (`q` stops `dev` first):
 
 ```powershell
 onframer-cli apps install          # the Manager asks Yes/No; nothing is installed until they click Yes
 onframer-cli apps open <id>        # or open it from the Manager's Hub
 ```
 
-- **You can't click Yes for them.** Say they must answer the Manager's window.
+- **You can't click Yes for them.** Say they must answer the Manager's window; never try to answer or bypass it.
+- With the OnFramer MCP server connected you can do the same without a terminal: `install_app {folder}`,
+  `open_app {id}`, `list_apps`, `remove_app {id}`. Folders can be `C:\...`, `/mnt/c/...` or a WSL path like
+  `/home/me/app`. A No in the Manager comes back as `cancelled: true`.
+- Not connected yet? One command, in PowerShell or in the WSL shell Claude Code runs in:
+  `onframer-cli mcp setup` (in WSL: `onframer-cli.cmd mcp setup`; `--dry-run` shows the plan). Then a new
+  session or `/mcp`.
 - Running `apps install` again after a change **updates** the app (same address and data).
 - `apps list`, `apps remove <id>` (asks first, kept in `widgets\.trash`).
 - The first install writes `onframer-pack.json` (id, name, version, permissions). The installed app gets
@@ -225,5 +231,5 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 1. The files written, with their full paths.
 2. The exact PowerShell lines to run, starting with the `cd`.
 3. What they should see, and how to stop it (`q` in the PowerShell window).
-4. How to install it in the Manager when they're happy with it (`onframer-cli apps install`, click Yes).
+4. How to install it in the Manager when they're happy with it (`onframer-cli apps install` or MCP `install_app`; they click Yes).
 5. Anything you could not verify.
