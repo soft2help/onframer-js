@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.25-beta
+ * @version 1.0.26-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,10 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.26-beta: onframer-providers.js: OnFramer.appbar() shows the bar on every virtual desktop
+ *   ({allDesktops: false} keeps it on one) and marks html.of-appbar; OnFramer.allDesktops(on) pins any
+ *   OnFramer window to every desktop (permission desktopBridge:appbar). backdrop() also returns live/
+ *   liveReason (OnFramer build 55+). onframer.js itself only changes this note.
  * - v1.0.25-beta: restoreFromTray({activate: false}) shows the window on top without the
  *   keyboard (Manager build 54+). desktop-bridge.js: db.notify({title, body, app, onClick}) and the
  *   "notifyClick" event (a click on one of the page's notifications, desktopBridge build 54+).

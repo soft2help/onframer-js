@@ -43,8 +43,10 @@
  *
  *   const rect = await OnFramer.appbar({ edge: "top", size: 32 });   // reserve a screen edge (CSS px)
  *   await OnFramer.appbar(null);                                     // give it back
- * The window becomes a bar like the taskbar: maximized windows stop at it. Released by itself when
- * the page closes or the plugin stops. Needs OnFramer + desktopBridge.
+ * The window becomes a bar like the taskbar: maximized windows stop at it, and it is shown on every
+ * virtual desktop (rect.allDesktops says whether Windows let it; {allDesktops: false} keeps it on one).
+ * Released by itself when the page closes or the plugin stops. Needs OnFramer + desktopBridge
+ * (permission desktopBridge:appbar). OnFramer.allDesktops(true|false) pins any OnFramer window the same way.
  */
 (function (global) {
   "use strict";
@@ -403,7 +405,7 @@
   function state() { const reasons = pauseReasons(); return { paused: reasons.length > 0, reasons }; }
 
   // ---- AppBar: reserve a screen edge for this window ----
-  const bar = { want: null, hwnd: 0, rect: null, held: false, lost: false };
+  const bar = { want: null, hwnd: 0, rect: null, held: false, lost: false, pinned: false };
   async function findSelf() {
     if (bar.hwnd) return bar.hwnd;
     const token = "of" + Math.random().toString(36).slice(2, 10), before = doc.title;
@@ -418,27 +420,47 @@
     if (!bar.hwnd) throw err("could not find this window (is it running in OnFramer?)");
     return bar.hwnd;
   }
+  // Show this window on every virtual desktop (Windows' "Show this window on all desktops"), or only on the
+  // one it is on. Best effort: false when Windows doesn't let OnFramer pin windows (keys mode).
+  async function pinSelf(hwnd, on) {
+    try { const r = await desktop.call("vdeskPin", { hwnd, on }, 6000); return !!(r && r.pinned) === on; } catch (e) { return false; }
+  }
   async function applyBar() {
     const w = bar.want; if (!w) return null;
     const hwnd = await findSelf();
     const size = Math.round(w.size * (w.physical ? 1 : (global.devicePixelRatio || 1)));
-    bar.rect = await desktop.call("appBarSet", { hwnd, edge: w.edge, size }, 8000);
+    const rect = await desktop.call("appBarSet", { hwnd, edge: w.edge, size }, 8000);
+    // The reserved edge is the same on every virtual desktop, so the bar must be there too.
+    if (w.allDesktops) { bar.pinned = await pinSelf(hwnd, true); if (rect && typeof rect === "object") rect.allDesktops = bar.pinned; }
+    bar.rect = rect;
+    markBar(true);
     return bar.rect;
   }
+  // html.of-appbar while the window is a bar (onframer-cli dev then records no window size: the bar sizes itself).
+  function markBar(on) { try { doc.documentElement.classList.toggle("of-appbar", on); } catch (e) { /* no DOM */ } }
   async function appbar(o) {
     if (!o || o.edge === "none") {
       bar.want = null;
       if (bar.hwnd && desktop.up && bar.rect) await desktop.call("appBarRemove", { hwnd: bar.hwnd }, 5000).catch(() => {});
+      if (bar.hwnd && desktop.up && bar.pinned) { await pinSelf(bar.hwnd, false); bar.pinned = false; }
       bar.rect = null;
+      markBar(false);
       if (bar.held) { bar.held = false; desktop.release(); }
       return null;
     }
     if (!["top", "bottom", "left", "right"].includes(o.edge)) throw new TypeError("edge must be top, bottom, left, right or none");
     const size = Number(o.size);
     if (!(size >= 1 && size <= 1200)) throw new TypeError("size must be 1-1200");
-    bar.want = { edge: o.edge, size, physical: !!o.physical };
+    bar.want = { edge: o.edge, size, physical: !!o.physical, allDesktops: o.allDesktops !== false };
     if (!bar.held) { bar.held = true; desktop.hold(); }       // the socket stays open while the bar exists
     return applyBar();
+  }
+  // OnFramer.allDesktops(true): show this window on every virtual desktop; false: only on the current one.
+  // Resolves true when Windows did it. Needs OnFramer + desktopBridge (permission desktopBridge:appbar).
+  async function allDesktops(on) {
+    on = on !== false;
+    desktop.hold();
+    try { const hwnd = await findSelf(); return await pinSelf(hwnd, on); } finally { desktop.release(); }
   }
 
   const api = { subscribe, state, list: () => Object.keys(DEF), _test: { subs, cache, DEF, desktop, system, bar, setPaused } };
@@ -446,4 +468,5 @@
   const of = global.OnFramer || (global.OnFramer = {});
   of.providers = api;
   of.appbar = appbar;
+  of.allDesktops = allDesktops;
 })(typeof window !== "undefined" ? window : globalThis);
