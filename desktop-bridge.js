@@ -4,6 +4,8 @@
 //   db.onStatus((up) => ...);                  // true when the plugin is reachable (first call right after
 //                                              // the current script ends, not inside onStatus itself)
 //   await db.call('notify', { title, body });  // rejects if the plugin is not running
+//   await db.notify({ title, body, app, onClick: () => show() }); // onClick: the person clicked it (build 54+)
+//   db.on('notifyClick', ({ id }) => ...);     // a click on any notification this page showed ({id} from notify)
 //   db.on('nowPlaying', (np) => ...);          // push events (subscribed automatically)
 //   db.on('key', (k) => ...);                  // global key hook (event "key", topic "keys")
 //   await db.hotkeys(['ctrl+alt+t']);          // global hotkeys, then:
@@ -32,12 +34,13 @@
   // Some events arrive under another name than the topic that turns them on. on() takes either.
   const TOPIC = { key: 'keys', click: 'mouse' };
   const EVENTS = { keys: ['key'] };   // on('mouse') stays mouse-only; on('click') turns the mouse topic on
-  const NO_TOPIC = { hotkey: true, refused: true };   // hotkey: sent after a hotkeys call; refused: ours
+  // hotkey: sent after a hotkeys call; refused: ours; notifyClick: a click on one of this page's notifications.
+  const NO_TOPIC = { hotkey: true, refused: true, notifyClick: true };
 
   function connect(url) {
     url = url || 'ws://127.0.0.1:9093';
     let ws = null, n = 0, up = false, parked = false, warned = false;
-    const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {}, answers = [];
+    const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {}, answers = [], clicks = new Map();
     // The plugin answers "subscribe" with the topics it accepted; say once which ones it refused.
     function subscribe(sock, topics) {
       const id = ++n; asked.set(id, topics);
@@ -83,6 +86,10 @@
       };
       sock.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+        if (m.event === 'notifyClick' && m.data && clicks.has(m.data.id)) {
+          const f = clicks.get(m.data.id); clicks.delete(m.data.id);
+          try { f(m.data); } catch (err) { if (global.console) console.error(err); }
+        }
         if (m.event) { (handlers[m.event] || []).forEach((f) => { try { f(m.data); } catch (err) {} }); return; }
         if (asked.has(m.id)) { const t = asked.get(m.id); asked.delete(m.id); checkTopics(t, m); return; }
         const w = wait.get(m.id); if (!w) return;
@@ -136,6 +143,17 @@
       // Start an on-demand plugin that is asleep (e.g. 'systemBridge') and wait until it listens.
       // Needed only for pages the Manager did not open itself (onframer-cli dev, onframer.exe --url).
       wake(name) { return this.call('wakePlugin', { name }, 20000); },
+      // A Windows notification: { title, body, app (the sender name Windows shows), onClick }. Resolves { id }.
+      // onClick() runs when the person clicks it (desktopBridge build 54+; Windows closes it either way), e.g. to
+      // show a card. Only while the plugin keeps running: a click from the Action Center much later may not come.
+      notify(opts) {
+        const o = Object.assign({}, opts || {}), f = typeof o.onClick === 'function' ? o.onClick : null;
+        delete o.onClick;
+        return this.call('notify', o).then((r) => {
+          if (f && r && r.id) { clicks.set(r.id, f); while (clicks.size > 50) clicks.delete(clicks.keys().next().value); }
+          return r;
+        });
+      },
       // f(text) for every new text copied anywhere on the PC; the text already there when it starts is not
       // reported. The plugin watches the clipboard and pushes each copy on the "clipboard" topic, so it keeps
       // working while the page is hidden (an app that lives in the tray). An installed app needs
