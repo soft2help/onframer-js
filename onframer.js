@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.26-beta
+ * @version 1.0.27-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,9 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.27-beta: onframer-providers.js: OnFramer.appbar() takes the bar off the taskbar and Alt+Tab
+ *   ({taskbar: true} keeps it there; back on appbar(null)), finds its window without putting a token in the
+ *   title when the title is unique, and setPosition() rejects while the window is an app bar.
  * - v1.0.26-beta: onframer-providers.js: OnFramer.appbar() shows the bar on every virtual desktop
  *   ({allDesktops: false} keeps it on one) and marks html.of-appbar; OnFramer.allDesktops(on) pins any
  *   OnFramer window to every desktop (permission desktopBridge:appbar). backdrop() also returns live/
@@ -140,7 +143,13 @@ let OnFramer = {
   // move to keep its CSS size, so the requested physical size was lost (400x260 became 320x208).
   // When the size came out wrong, send the same rect once more: the window is on the new monitor by
   // then, so it sticks. Builds without Window.GetState (before 31) skip the check.
+  // An app bar (OnFramer.appbar, onframer-providers.js) stays on its screen edge: setPosition() rejects while it
+  // is one, because moving it would leave the edge reserved and empty. Resize it with appbar({size}), or
+  // call appbar(null) first.
   setPosition: (left, top, width, height) => {
+    if (typeof OnFramer._isAppBar === "function" && OnFramer._isAppBar()) {
+      return Promise.reject(new Error("setPosition: this window is an app bar; OnFramer.appbar() places it (appbar(null) first to move it)"));
+    }
     const rect = `${left},${top},${width},${height}`;
     return OnFramer.sendMessage("Position", rect).then(function (r) {
       if (!(width > 0 && height > 0) || typeof setTimeout !== "function") return r;
