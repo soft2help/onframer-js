@@ -2,7 +2,7 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.24-beta
+ * @version 1.0.25-beta
  * @date 2026-11-30
  * @license MIT
  * @author Luis Fernandes
@@ -28,6 +28,9 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.25-beta: restoreFromTray({activate: false}) shows the window on top without the
+ *   keyboard (Manager build 54+). desktop-bridge.js: db.notify({title, body, app, onClick}) and the
+ *   "notifyClick" event (a click on one of the page's notifications, desktopBridge build 54+).
  * - v1.0.24-beta: windowState() has `focused` (Windows gives this window the keyboard: it is the
  *   foreground window; exact on OnFramer build 52+, before that an estimate from document.hasFocus(),
  *   which stays true for a window that opened behind another app). freeSpot() takes an inset: the
@@ -413,8 +416,12 @@ let OnFramer = {
   // Shows the window again and brings it to the front with the keyboard focus, also when called from a
   // global hotkey (db.hotkeys) while another app is in front (Manager build 50+; before, typing stayed
   // in the other app). Focus your search box after it resolves.
-  restoreFromTray: function () {
-    return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify({ cmd: "show", title: (window.document && document.title) || "" })));
+  // restoreFromTray({ activate: false }): shown on top WITHOUT the keyboard (a reminder or a notice that must not
+  // take the typing from the app in front; Manager build 54+, older ones show it with the keyboard).
+  restoreFromTray: function (opts) {
+    var msg = { cmd: "show", title: (window.document && document.title) || "" };
+    if (opts && opts.activate === false) msg.activate = false;
+    return OnFramer._trayConnect().then(() => OnFramer._trayWs.send(JSON.stringify(msg)));
   },
   // No taskbar button for this window (a tray app: clipboard history, quick notes, launchers), or back with
   // skipTaskbar(false). The Manager (build 51+) gives the window the tool-window style, so it also leaves
