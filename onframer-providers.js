@@ -45,6 +45,8 @@
  *   await OnFramer.appbar(null);                                     // give it back
  * The window becomes a bar like the taskbar: maximized windows stop at it, and it is shown on every
  * virtual desktop (rect.allDesktops says whether Windows let it; {allDesktops: false} keeps it on one).
+ * A bar has no taskbar button and no Alt+Tab entry (SDK 1.0.27+, through the Manager like skipTaskbar();
+ * {taskbar: true} keeps them; rect.taskbar says which), and setPosition() refuses to move it off its edge.
  * Released by itself when the page closes or the plugin stops. Needs OnFramer + desktopBridge
  * (permission desktopBridge:appbar). OnFramer.allDesktops(true|false) pins any OnFramer window the same way.
  */
@@ -405,9 +407,18 @@
   function state() { const reasons = pauseReasons(); return { paused: reasons.length > 0, reasons }; }
 
   // ---- AppBar: reserve a screen edge for this window ----
-  const bar = { want: null, hwnd: 0, rect: null, held: false, lost: false, pinned: false };
+  const bar = { want: null, hwnd: 0, rect: null, held: false, lost: false, pinned: false, skipped: false };
+  // Finds this page's window. When exactly one OnFramer window has the page's title, that is it; only when the
+  // title is shared (or not on the window yet) a random token goes into the title for a moment, which the
+  // taskbar or a window list could show ("Menubar of1x2y3z4").
   async function findSelf() {
     if (bar.hwnd) return bar.hwnd;
+    const title = String(doc.title || "").trim();
+    if (title.length >= 3) {
+      const r = await desktop.call("windowFind", { contains: title }, 4000).catch(() => null);
+      const same = ((r && r.windows) || []).filter((x) => String(x.title || "").trim() === title);
+      if (same.length === 1) return (bar.hwnd = same[0].hwnd);
+    }
     const token = "of" + Math.random().toString(36).slice(2, 10), before = doc.title;
     doc.title = (before ? before + " " : "") + token;
     try {
@@ -431,10 +442,27 @@
     const size = Math.round(w.size * (w.physical ? 1 : (global.devicePixelRatio || 1)));
     const rect = await desktop.call("appBarSet", { hwnd, edge: w.edge, size }, 8000);
     // The reserved edge is the same on every virtual desktop, so the bar must be there too.
-    if (w.allDesktops) { bar.pinned = await pinSelf(hwnd, true); if (rect && typeof rect === "object") rect.allDesktops = bar.pinned; }
+    // (A window without a taskbar button can't be pinned again, so a bar that skipped it already counts as pinned.)
+    if (w.allDesktops) {
+      bar.pinned = (await pinSelf(hwnd, true)) || (bar.pinned && bar.skipped);
+      if (rect && typeof rect === "object") rect.allDesktops = bar.pinned;
+    }
+    // A bar is not an app you switch to: no taskbar button and no Alt+Tab entry (OnFramer.skipTaskbar, through the
+    // Manager). {taskbar: true} keeps them.
+    if (!w.taskbar && !bar.skipped) bar.skipped = await taskbarButton(false);
+    if (rect && typeof rect === "object") rect.taskbar = !bar.skipped;
     bar.rect = rect;
     markBar(true);
     return bar.rect;
+  }
+  // OnFramer.skipTaskbar(!show) with a time limit: true when it was sent (the Manager runs, onframer.js is loaded).
+  async function taskbarButton(show) {
+    const of = global.OnFramer;
+    if (!of || typeof of.skipTaskbar !== "function") return false;
+    try {
+      await Promise.race([of.skipTaskbar(!show), new Promise((res, rej) => setTimeout(() => rej(err("no answer")), 3000))]);
+      return true;
+    } catch (e) { return false; }
   }
   // html.of-appbar while the window is a bar (onframer-cli dev then records no window size: the bar sizes itself).
   function markBar(on) { try { doc.documentElement.classList.toggle("of-appbar", on); } catch (e) { /* no DOM */ } }
@@ -442,6 +470,7 @@
     if (!o || o.edge === "none") {
       bar.want = null;
       if (bar.hwnd && desktop.up && bar.rect) await desktop.call("appBarRemove", { hwnd: bar.hwnd }, 5000).catch(() => {});
+      if (bar.skipped) { bar.skipped = false; await taskbarButton(true); }        // the taskbar button comes back
       if (bar.hwnd && desktop.up && bar.pinned) { await pinSelf(bar.hwnd, false); bar.pinned = false; }
       bar.rect = null;
       markBar(false);
@@ -451,7 +480,7 @@
     if (!["top", "bottom", "left", "right"].includes(o.edge)) throw new TypeError("edge must be top, bottom, left, right or none");
     const size = Number(o.size);
     if (!(size >= 1 && size <= 1200)) throw new TypeError("size must be 1-1200");
-    bar.want = { edge: o.edge, size, physical: !!o.physical, allDesktops: o.allDesktops !== false };
+    bar.want = { edge: o.edge, size, physical: !!o.physical, allDesktops: o.allDesktops !== false, taskbar: o.taskbar === true };
     if (!bar.held) { bar.held = true; desktop.hold(); }       // the socket stays open while the bar exists
     return applyBar();
   }
@@ -468,5 +497,7 @@
   const of = global.OnFramer || (global.OnFramer = {});
   of.providers = api;
   of.appbar = appbar;
+  // onframer.js asks this before setPosition(): an app bar stays on its edge (appbar() places and sizes it).
+  of._isAppBar = () => !!bar.want;
   of.allDesktops = allDesktops;
 })(typeof window !== "undefined" ? window : globalThis);
