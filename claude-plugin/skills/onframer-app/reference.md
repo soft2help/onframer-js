@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.25-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -38,7 +38,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
 | `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
-| `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray()` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**, also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
+| `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray({activate})` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**; `restoreFromTray({ activate: false })` shows it on top **without** it, so the person keeps typing in their app (a reminder card; SDK 1.0.25+, Manager build 54+, older ones take the focus), also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
 | `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it |
 | `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap, inset)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+). `inset` (SDK 1.0.24+): physical px kept free along the screen edges; a glass card has no transparent margin, so pass `px(12)` or it touches the edge (on 1.0.23, shrink `rcWork` by 12 px yourself) |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
@@ -72,6 +72,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
 3. **Clicks go through the empty parts:** `OnFramer.clickThroughRegions('.panel')` (rounded or circular
    shapes: `clickThroughMask`), so the transparent margin never blocks the desktop.
 4. **Movable:** a header or grip with `-webkit-app-region: drag` (its buttons `no-drag`). No title bar.
+   Make the whole top of the card drag, its padding included: people press just above the title. Pull the
+   header over the panel's padding (`.grip { margin: -12px -12px 0; padding: 12px 12px 0 16px; }` for a
+   `padding: 12px` panel); only the drag region moves the window, the rest of the panel never does.
 5. **Sized and placed on purpose:** the window is the panel plus the 24px margin on each side, never
    the whole screen. The first time, the app puts itself where it belongs, e.g. the bottom-right corner of the
    work area (`monitorInfo()` `rcWork`); after that it opens **where the user left it** (save the position,
@@ -80,7 +83,9 @@ result, even if it works. Every app you build meets this bar unless the user exp
    starter does; keep the corner when `appWindows` is missing or rejects).
    `setPosition`/`monitorInfo` are physical pixels: physical = CSS px × `devicePixelRatio`. An installed app
    also opens at `"window": {"width", "height"}` from `onframer-pack.json` (the whole window incl. the margin,
-   in CSS px) before the page moves it.
+   in CSS px) before the page moves it. When the page sets its own rect with `setPosition` (the templates do),
+   the page wins: the Manager notices it and stops applying its own size and saved place to that app (build
+   54+; build 53 could put its rect over the page's a moment after it, e.g. the no-glass size on a glass card).
 6. **Type and spacing:** `font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
    13–15px text, 600 for titles, `font-variant-numeric: tabular-nums` for numbers; an 8px spacing grid;
    one accent colour (fills, focus rings and icons; for accent-coloured **text** use `--accent-text`, rule 8).
@@ -232,7 +237,10 @@ every save (installed with the Manager). Uncaught page errors show up in its out
 (scripts.js:12)`: a blank window usually has one there. When the page sizes its window, dev prints the size
 and remembers it; dev never writes `onframer-pack.json`, the next `apps install` writes that size as `"window"`
 when the file has none. On the first run dev also lists the permissions the page uses (`note: this page uses
-…`). Use it instead of `file://`: a `file://` page has no origin,
+…`). Closing or killing its window stops `dev` (it also watches the process and the DevTools port). A second `dev`
+of the same folder on another port gets its own profile and window. In PowerShell, quote a query with `&`:
+`onframer-cli dev . --query "every=1&noglass"` (also `apps open <id> --query "..."`). Use it instead of
+`file://`: a `file://` page has no origin,
 so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge closes with code 4003.
 
 ## Where the app lives (install it in the Manager)
@@ -243,8 +251,10 @@ and keeps apps across updates. An app has two places, and only two:
 - **Source** (what you edit): `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` and `onframer-pack.json`.
   Start every new app with `onframer-cli new <name> [--template starter|tray|launcher]` (`--dir <folder>` for
   another parent folder). It copies a template that ships with the CLI (no network), writes this guide as
-  `CLAUDE.md` and `AGENTS.md`, sets `<title>` (the app name: Hub, tray tooltip, taskbar) and the `<h1>` to
-  `<name>`, and never touches an existing folder. Pick the template by what the app is:
+  `CLAUDE.md` and `AGENTS.md`, sets `<title>` (the app name: Hub, tray tooltip, taskbar), the `<h1>` (and
+  `"name"` in `onframer-pack.json`, for tray and launcher) to `<name>` (capitalised when typed all in lower case: `new water` → "Water", folder `water`),
+  and never touches an existing folder. To rename the app later, change `<title>`: `apps install` takes it as
+  the name when `"name"` is missing or is still the folder's name. Pick the template by what the app is:
   | Template | Copy of | For |
   |---|---|---|
   | `starter` (default) | `/standalone/StarterTemplate/` (the clock card) | a widget that stays on screen: bottom-right corner (`freeSpot`), then where the user leaves it |
@@ -379,12 +389,15 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.25-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
 db.onStatus((up) => banner.hidden = up);                  // show "enable the plugin" when down (first call runs after this script)
 await db.call("notify", { app: "MyApp", title: "Done", body: "Export finished" }); // app = sender name
+// A click on the toast closes it (Windows) and, from desktopBridge build 54+, tells the page that showed it:
+db.on("notifyClick", ({ id }) => show());                // id = the one notify resolved with ({ ok, id })
+await db.notify({ app: "MyApp", title: "Time for water", body: "Click to log it", onClick: show }); // SDK 1.0.25+
 // The app's own JSON file on disk (user folder, survives updates). Values are strings.
 const { data } = await db.call("storageLoad", { widget: "MyApp" });
 await db.call("storageSave", { widget: "MyApp", data: { tasks: JSON.stringify(tasks) } });
@@ -459,6 +472,28 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
   clipboard watcher, skip that text when it comes back as a copy).
 - A tray-only app has no taskbar button with `OnFramer.skipTaskbar()` (SDK 1.0.23+, Manager build 51+; it also
   leaves Alt+Tab). Without it, Windows shows one ("OnFramer") while the window is visible.
+- **Timers and reminders in a tray app.** Chromium slows down the timers of a hidden page (a minute late, or
+  more), and a PC that slept skips them. Never count on `setTimeout(remind, 45 * 60000)`: store the due time
+  (`localStorage`/`storageSave`, so a restart keeps it), check it every ~15 s and compare with `Date.now()`; the
+  check also catches up after sleep. A day counter: compare the date string (`new Date().toDateString()`) in
+  the same check, so it resets at midnight even while hidden.
+  ```javascript
+  let due = Number(localStorage.getItem("due")) || Date.now() + EVERY;
+  setInterval(() => {
+    if (Date.now() < due) return;
+    due = Date.now() + EVERY; localStorage.setItem("due", String(due));
+    remind();
+  }, 15000);
+  ```
+- **Show a reminder without taking the keyboard.** `restoreFromTray()` takes the focus, which is right for a
+  hotkey but steals the typing when a timer fires. For a reminder: `await OnFramer.restoreFromTray({ activate:
+  false })` (SDK 1.0.25+, Manager build 54+) puts the card on top while the person keeps typing in their app, plus
+  a notification (`db.notify({ ..., onClick: show })`: a click on the toast then shows the card with the
+  keyboard). Clicking a toast does nothing else: Windows closes it, and the page only hears about it through
+  `notifyClick` / `onClick` (desktopBridge build 54+).
+- **No text box in the app** (a reminder card, a timer): after `restoreFromTray()` call
+  `document.activeElement?.blur()`. Else the button used last (Done, Snooze, or the one Esc left focused) still
+  has the focus when the window comes back, and Chromium draws its `:focus-visible` ring on it.
 - `db.onStatus(f)` calls `f` the first time right after the current script has run, then on every change, so
   it may use functions and `let`/`const` declared further down.
 - **Start a tray app with `onframer-cli new <name> --template tray`** (a copy of
@@ -474,7 +509,7 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
 nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
 Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.25-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
@@ -489,7 +524,7 @@ it): live data for status bars and dashboards without writing any socket code. E
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
 the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.24-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.25-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
@@ -608,7 +643,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.24-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.25-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
