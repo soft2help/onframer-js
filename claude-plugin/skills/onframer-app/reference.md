@@ -21,7 +21,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 `try/catch` so the page still works when opened in a normal browser.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/onframer.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/onframer.js"></script>
 ```
 
 | Method | Does |
@@ -37,9 +37,9 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `setIgnoreMouseEvents(ignore, {forward})` | **Whole-window click-through** — when `ignore` is true, clicks pass to the window behind. It pauses a running `clickThroughMask`/`clickThroughRegions` and `false` turns it back on (1.0.16+) |
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
-| `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window**. `applied` means *requested*: `live: false` (OnFramer build 55+; `liveReason` `no-gpu` on a PC or VM without a graphics driver, `remote-session` over Remote Desktop) means Windows draws it as a flat tint, no blur. Older builds don't send `live` |
+| `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window**. `applied` means *requested*: `live: false` (OnFramer build 55+; `liveReason` `no-gpu` on a PC or VM without a graphics driver, `remote-session` over Remote Desktop) means Windows draws it as a flat tint, no blur: then call `backdrop({type: "none"})` and paint the translucent panel, as for `applied: "none"` (the thin glass wash is too faint without the blur). Older builds don't send `live` |
 | `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray({activate})` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**; `restoreFromTray({ activate: false })` shows it on top **without** it, so the person keeps typing in their app (a reminder card; SDK 1.0.25+, Manager build 54+, older ones take the focus), also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
-| `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it |
+| `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it. `OnFramer.appbar()` does it for a bar by itself (SDK 1.0.27+) |
 | `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap, inset)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+). `inset` (SDK 1.0.24+): physical px kept free along the screen edges; a glass card has no transparent margin, so pass `px(12)` or it touches the edge (on 1.0.23, shrink `rcWork` by 12 px yourself) |
 | `storage.get(key, fallback)` / `storage.set(key, value)` / `storage.remove(key)` | JSON values in localStorage that **survive a new Chromium profile** (1.0.9+). On a widget page (`/standalone/<Name>/`) with the desktopBridge plugin, the keys a widget writes (also plain `localStorage.setItem`) are copied to the user folder and put back on a fresh profile (one automatic reload). `storage.ready` resolves when the copy is loaded |
 
@@ -122,6 +122,9 @@ translucent panel. Different page rules, because Windows paints the material ove
   Worst cases (light theme over a black desktop, dark theme over a white one): text 14.4 / 9.8+, muted 6.4 / 6.5,
   accent 4.53 / 4.56. Windows greys the material towards the desktop behind it whatever the tint alpha, so a
   thinner wash fails the accent (light .16: 4.44, dark .16: 3.79). The text tokens are the ones below.
+- When it answers `live === false` (build 55+: no graphics driver, or a Remote Desktop session), Windows draws
+  the material as a flat tint without blur, and the thin wash is too faint over it: ask for `type: "none"` and
+  treat it as `applied === "none"` (the code below does).
 - When it answers `applied === "none"` use the normal translucent panel (tokens below) with its 24px margin,
   shadow and click-through: other browsers, older builds, Windows 10, "Transparency effects" off and
   Remote Desktop sessions without them all land there. So **every glass app has both looks**: the window
@@ -149,8 +152,9 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 let glass = false, margin = 0, placed = false;    // margin: CSS px around the card in the window right now
 async function look() {                           // backdrop() never rejects
   const noGlass = new URLSearchParams(location.search).has("noglass");   // preview the fallback look
-  const r = await OnFramer.backdrop({ type: noGlass ? "none" : "acrylic", corner: "round", dark: dark.matches,
+  let r = await OnFramer.backdrop({ type: noGlass ? "none" : "acrylic", corner: "round", dark: dark.matches,
     tint: dark.matches ? "#1c1e2480" : "#f6f7fb60" });
+  if (r.applied !== "none" && r.live === false) r = await OnFramer.backdrop({ type: "none" });  // flat, no blur: the panel
   glass = r.ok && r.applied !== "none";
   try { glass ? await OnFramer.stopClickThroughRegions() : await OnFramer.clickThroughRegions(".panel"); } catch (e) {}
   await place();
@@ -181,10 +185,15 @@ new ResizeObserver(() => placed && place()).observe(document.querySelector(".pan
 **Exception: app bars and docks** (`OnFramer.appbar`, a status bar or dock that reserves a screen edge, below).
 The window **is** the bar, touching the screen edge, so rules 2–5 change:
 - No outer margin, no `border-radius` (square corners; with glass `corner: "square"`), no `box-shadow`, no
-  click-through, no drag grip (`appbar` places it; it never moves).
+  click-through, no drag grip (`appbar` places it; it never moves: `setPosition` is refused while it is a bar,
+  SDK 1.0.27+). No taskbar button and no Alt+Tab entry: `appbar` takes them off (SDK 1.0.27+; on 1.0.26 call
+  `OnFramer.skipTaskbar()` after it, as the template does).
 - A 1px hairline (`--line`) on the inner edge only: `border-bottom` for a top bar, `border-top` for a bottom one.
 - Size it with `appbar({size})`, not `setPosition`, and leave `"window"` out of `onframer-pack.json` (dev and
-  `apps install` record no size for a bar). 28–40 CSS px tall for a top bar; chips 24px tall, 6px radius.
+  `apps install` record no size for a bar). 28–40 CSS px tall for a top bar; chips 4–8 px shorter than the bar
+  (22 px in a 28 px bar, 26 px in a 32 px one; the template uses bar − 6), 6px radius.
+- On a narrow screen (1024 or 800 CSS px wide: small displays, laptops at 125 %) nothing may overlap: the middle
+  chip shrinks with an ellipsis and the low-priority items (date, meters, weather) hide first.
 - No tooltips under it (the window is only as tall as the bar, they get cut off): `aria-label` only.
 - Tokens, type, light/dark, glass tints and contrast stay exactly as above.
 `onframer-cli new <name> --template bar` starts from `/standalone/TopBar/`, which follows all of this.
@@ -308,7 +317,8 @@ install of the same version goes in as the next one (1.0.0 → 1.0.1). The insta
 (`db.onClipboard`, with `desktopBridge:clipboard`), `nowPlaying`
 (the `media` provider, `db.on("nowPlaying")`), `audio`, `vdesk`, `tiling`, `pause` (`onframer-power.js`),
 `keys`/`mouse`. `apps install` adds what the code uses (also across files, and the providers you subscribe);
-`onframer-cli dev` warns when the page uses one the file doesn't list (or, before the file exists, every one). A refused topic reaches the providers'
+`onframer-cli dev` lists, after the address, the ones the page uses that the file doesn't list (before the file
+exists, every one); code in comments doesn't count. A refused topic reaches the providers'
 `onError` and `db.on("refused", …)`. Data saved while testing in `dev` is separate (another origin): the
 installed app's `storageSave` file is `%APPDATA%\OnFramer\<install id>\widgets\pack-<app id>\storage.json`,
 whatever `widget` name you pass (`<install id>`: the one folder under `%APPDATA%\OnFramer\`). To start an
@@ -320,7 +330,9 @@ so tell them to answer it. Never try to answer or bypass that window.
 
 **Start with Windows.** An installed app the user leaves open comes back by itself: the Manager starts with
 Windows and reopens the apps that were open when it stopped (Hub > Settings, "Start with Windows" and "Reopen my
-widgets", both on by default; `onframer-cli manager restart` does the same). There is no per-app autostart flag:
+widgets", both on by default; `onframer-cli manager restart` does the same). Read them with `onframer-cli settings`
+(or the MCP tool `read_settings`): `startWithWindows` and `reopenWidgets`, read-only; the user changes them in the
+Hub. There is no per-app autostart flag:
 to have an app at every sign-in, leave it open (open it once with `apps open <id>`); closing it takes it off the
 list, so it stays closed. A tray app with `"startInTray": true` comes back hidden in the tray.
 
@@ -337,7 +349,7 @@ Then (new session or `/mcp`) you have these tools (an agent sees only the ones i
 
 | Scope | Tools |
 |---|---|
-| read | `list_apps`, `list_widgets`, `list_projects`, `current_desktop`, `read_system_stats` |
+| read | `list_apps`, `list_widgets`, `list_projects`, `current_desktop` (an unnamed desktop is `"Desktop N"`, `named: false`), `read_settings`, `read_system_stats` |
 | apps | `install_app {folder}`, `open_app {id, query}`, `close_app {id}`, `remove_app {id}`, `reset_app {id}` |
 | widgets | `open_widget {name}`, `close_widget {name}`, `move_widget {name, monitor, zone}` |
 | projects | `open_project {id}`, `close_project {id}` |
@@ -409,7 +421,7 @@ messages: Windows notifications, clipboard, media keys, what's playing now (any 
 Windows: Spotify, browsers), idle time, opening links. Use the ready client:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/desktop-bridge.js"></script>
 ```
 ```javascript
 const db = DesktopBridge.connect();                       // reconnects by itself
@@ -529,7 +541,7 @@ Only origins listed in the plugin's `config.json` (`allowedOrigins`) may connect
 nobody can see them. OnFramer does NOT set `document.hidden` for a minimized widget, so don't rely on it.
 Skip it for a widget that only shows numbers: without it nothing pauses except a hidden page.
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/onframer-power.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/onframer-power.js"></script>
 ```
 ```javascript
 OnFramer.onPause(({ paused, reasons }) => paused ? stopLoop() : startLoop());
@@ -544,7 +556,7 @@ it): live data for status bars and dashboards without writing any socket code. E
 unsubscribe function; nothing runs for a provider nobody subscribed to, and everything stops while
 the page is hidden (and, with `onframer-power.js`, while auto-paused).
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const off = OnFramer.providers.subscribe("cpu", (d) => cpu.textContent = d.percent + "%", {
@@ -602,6 +614,7 @@ of `/standalone/TopBar/`), and follow the Design bar's app-bar exception.
 ```javascript
 const r = await OnFramer.appbar({ edge: "top", size: 32 });   // CSS px; top | bottom | left | right
 // r = {x, y, w, h} (physical px) + allDesktops: true when the bar is shown on every virtual desktop (SDK 1.0.26+)
+//   + taskbar: false when it has no taskbar button / Alt+Tab entry (SDK 1.0.27+; {taskbar: true} keeps them)
 await OnFramer.appbar(null);                                  // give the edge back (also automatic on close)
 await OnFramer.allDesktops(true);                             // any OnFramer window on every desktop (SDK 1.0.26+)
 ```
@@ -614,7 +627,17 @@ await OnFramer.allDesktops(true);                             // any OnFramer wi
   the top of maximized windows there, so on those builds use `size: 40` or more.
 - It retries by itself when desktopBridge restarts; call it again after a failure (the template retries every
   5 s). Released when the page closes or the plugin stops.
-- Installed app permission: `desktopBridge` + `desktopBridge:appbar` ("Reserve a screen edge for this widget …";
+- From SDK 1.0.27 the bar has **no taskbar button and no Alt+Tab entry** (`{taskbar: true}` keeps them; `r.taskbar`
+  says which; `appbar(null)` puts them back), and `setPosition()` rejects while the window is a bar (moving it
+  would leave the edge reserved and empty): change the height with `appbar({size})`.
+- The template's height and edge are the constants at the top of its `scripts.js` (`BAR_SIZE = 32`,
+  `BAR_EDGE = "top"`): edit them there. `?size=28` / `?edge=bottom` in the address only preview a size in dev
+  (`onframer-cli dev . --query size=28`); the installed app has no address options.
+- It asks only for what it shows. Two parts are optional and left out, so the install question doesn't list them:
+  the tiling workspaces (GlazeWM / Komorebi; remove the `/*` `*/` around the `"tiling"` block: topic `tiling`) and
+  auto-pause (add `onframer-power.js`: topic `pause`; the bar already stops while hidden). Code in comments is not
+  counted as used by `apps install` and `dev`.
+- Installed app permission: `desktopBridge` + `desktopBridge:appbar` ("Reserve a screen edge for this app …";
   `apps install` adds it). Older packs that list `desktopBridge:windows` keep working.
 
 ## On-device AI
@@ -690,7 +713,7 @@ Netflix/Disney+ also need a commercial VMP-signed license (a contractual gate, n
 ## Rules for the assistant
 
 When building an OnFramer app:
-1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.26-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
+1. Load the SDK from the jsDelivr CDN; prefer `@v1.0.27-beta` (`windowState()`, ghost mode over a mask, click-through, `OnFramer.storage`, `monitorInfo().rcWork`/`primary`, tray that survives Manager restarts, `db.saveFile`, `db.wake`, `db.onClipboard`).
 2. Wrap all `OnFramer.*` calls in `try/catch`; the page must not break in a browser.
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,

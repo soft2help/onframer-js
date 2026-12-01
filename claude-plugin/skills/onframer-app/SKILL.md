@@ -112,7 +112,7 @@ page follows them. Adapt it; keep the structure (the starter's `index.html` + `s
     <div class="grip"><h1>My widget</h1><button onclick="window.close()" aria-label="Close">&times;</button></div>
     <p class="big">Hello from OnFramer</p>
   </div>
-  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/onframer.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/onframer.js"></script>
   <script>
     (async () => {
       try {                                             // OnFramer is missing in a normal browser
@@ -151,7 +151,8 @@ acrylic behind the page (SDK 1.0.19+, OnFramer build 47+). The glass fills the w
 wash: `tint: "#f6f7fb60"` + `rgba(255,255,255,.24)` light, `"#1c1e2480"` + `rgba(20,22,28,.40)` dark (measured
 on real acrylic: text ≥ 4.5:1 over a white and a black desktop). It never throws: when it returns
 `applied: "none"` (other browser, Windows 10, transparency off...), use the translucent panel above with its
-margin, shadow and click-through. Build both: window size, margin, shadow and click-through switch on `applied`,
+margin, shadow and click-through. Same when it returns `live: false` (build 55+: no blur on a PC without a
+graphics driver or over Remote Desktop): call `backdrop({ type: "none" })` and use the panel. Build both: window size, margin, shadow and click-through switch on `applied`,
 again when the theme flips. The code: "native glass" in [reference.md](reference.md); example:
 https://examples.onframer.io/standalone/Backdrop/. The templates with glass (`tray`, `launcher`, `bar`; the
 `starter` card has none) read `?noglass` and show the fallback look: check both, with `onframer-cli dev . --query noglass` and, once installed, `onframer-cli apps open <id> --query noglass`
@@ -189,7 +190,7 @@ Files, notifications, tray, global hotkeys, clipboard and app storage come from 
 Desktop Bridge plugin. Load it after `onframer.js`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/desktop-bridge.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/desktop-bridge.js"></script>
 ```
 
 Pages served by `onframer-cli dev` (`http://127.0.0.1:…`) may connect by default. Calls reject with
@@ -298,7 +299,7 @@ before writing the call: the exact names and arguments are there. Catch every ca
 CPU, memory, network, disks, the song that is playing, battery, weather: one `subscribe` each, no socket code.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.26-beta/onframer-providers.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/soft2help/onframer-js@v1.0.27-beta/onframer-providers.js"></script>
 ```
 ```javascript
 const P = OnFramer.providers;
@@ -341,7 +342,17 @@ await OnFramer.appbar(null);                                  // give the edge b
 
 - **The Design bar has an exception for bars:** the window *is* the bar. Square corners (`corner: "square"`
   with glass), a 1px hairline on the inner edge only, no margin, no shadow, no drag grip, no click-through, and
-  no tooltips under it (they get cut off): `aria-label` only. Tokens, type and light/dark stay the same.
+  no tooltips under it (they get cut off): `aria-label` only. Chips 4–8 px shorter than the bar (22 px in a
+  28 px bar). On a narrow screen (1024/800 px) the middle chip shrinks with an ellipsis and the extras hide:
+  nothing overlaps. Tokens, type and light/dark stay the same.
+- Height and edge: edit `BAR_SIZE` / `BAR_EDGE` at the top of the template's `scripts.js` (the installed app has
+  no address options; `?size=28` only previews in `dev . --query size=28`).
+- No taskbar button and no Alt+Tab entry: `appbar()` takes them off from SDK 1.0.27 (`r.taskbar === false`); on
+  1.0.26 the template calls `OnFramer.skipTaskbar()` itself. Never `setPosition` a bar (1.0.27 rejects it): it
+  stays on its edge; change the height with `appbar({size})`.
+- The template asks only for what it shows. The GlazeWM/Komorebi workspaces (topic `tiling`) and auto-pause
+  (`onframer-power.js`, topic `pause`) are optional, left in comments with how to turn them on; code in comments
+  is not counted by `apps install`/`dev`.
 - Leave `"window"` out of `onframer-pack.json`: dev and `apps install` record no size for a bar.
 - SDK 1.0.26+ also shows the bar on every virtual desktop (`r.allDesktops`); with 1.0.25 it stays on the
   desktop it opened on. OnFramer build 55+ makes the window exactly `size` tall; on builds 54 and older Windows
@@ -388,7 +399,7 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - The first install writes `onframer-pack.json` (id, name from `<title>`, description from
   `<meta name="description">`, version, permissions, the hosts the page uses as `permissions.network`). The installed app gets
   **only those permissions** (the `dev` page gets all). `apps install` adds what the page uses (providers too),
-  and `dev` prints `note: this page uses … not in onframer-pack.json` when one is missing. `permissions.plugins`:
+  and `dev` lists the ones `onframer-pack.json` doesn't (after the address) when some are missing. `permissions.plugins`:
   `desktopBridge` (notify, storage, open links), `desktopBridge:save` (`db.saveFile`),
   `desktopBridge:hotkeys` (`db.hotkeys`), `desktopBridge:clipboard`, `:media`, `:files`, `:appbar` (status
   bars), `:windows` (see and move other apps' windows), `:screen`,
@@ -400,7 +411,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   `onframer-cli apps reset <id>` (MCP `reset_app`) deletes it, the app's localStorage and its window place after
   the user's Yes, so it starts like the first time; the app stays installed.
 - **Start with Windows:** an installed app left open comes back at sign-in (the Manager starts with Windows and
-  reopens open apps; Hub > Settings, both on by default). There is no per-app autostart flag: to keep an app,
+  reopens open apps; Hub > Settings, both on by default; read them with `onframer-cli settings` or MCP
+  `read_settings`). There is no per-app autostart flag: to keep an app,
   leave it open (`apps open <id>` once); closing it stops it coming back.
 - Don't send the user to shortcuts, the webServer plugin or `file://` for daily use; `apps install` is the way.
 
