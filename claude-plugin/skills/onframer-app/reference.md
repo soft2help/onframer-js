@@ -37,7 +37,7 @@ Load it, then call `OnFramer.*`. **Every method returns a Promise.** Always wrap
 | `setIgnoreMouseEvents(ignore, {forward})` | **Whole-window click-through** — when `ignore` is true, clicks pass to the window behind. It pauses a running `clickThroughMask`/`clickThroughRegions` and `false` turns it back on (1.0.16+) |
 | `clickThroughRegions(selector)` / `stopClickThroughRegions()` | **Per-region click-through** — only matching elements' bounding boxes catch clicks; transparent areas pass through automatically |
 | `clickThroughMask(selector, {cell})` / `stopClickThroughMask()` | **Per-pixel click-through** — rasterises each widget's `border-radius` + CSS `clip-path` shape, so rounded/circular widgets pass clicks through their transparent corners (build 148+) |
-| `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window** |
+| `backdrop({type, corner, tint, dark, method})` → `{ok, applied, method, reason}` | **Native frosted glass** behind the transparent page (Windows 11, SDK 1.0.19+ on an OnFramer build with `Window.SetBackdrop`): `type` `"acrylic"` (live blur + tint, the default), `"blur"` (plain live blur, no tint), `"mica"`/`"mica-alt"` (wallpaper tint, not a blur), `"none"`; `corner` `"round"` (8px, default) / `"small"` (4px) / `"square"`; `tint` `"#RRGGBBAA"` (acrylic only); `dark` for dark mica. Never rejects: `applied: "none"` + `reason` (`not-onframer`, `unsupported-build`, `os-too-old`, `transparency-off`, `wallpaper`) means no material, so paint the normal translucent panel. Adds `html.of-backdrop` while a material is on. The material fills the **whole window**. `applied` means *requested*: `live: false` (OnFramer build 55+; `liveReason` `no-gpu` on a PC or VM without a graphics driver, `remote-session` over Remote Desktop) means Windows draws it as a flat tint, no blur. Older builds don't send `live` |
 | `tray({tooltip, icon, menu, onClick})` / `minimizeToTray()` / `restoreFromTray({activate})` | Tray icon + menu (the Manager owns the tray). `restoreFromTray()` shows the window again **with the keyboard focus**; `restoreFromTray({ activate: false })` shows it on top **without** it, so the person keeps typing in their app (a reminder card; SDK 1.0.25+, Manager build 54+, older ones take the focus), also right after a global hotkey while another app is in front (Manager build 50+; before, typing stayed in the other app). `minimizeToTray()` gives the keyboard back to the app that was in front before (Manager build 51+). The menu is a plain Windows menu: it can't be styled (for a styled one, open your own small panel from `onClick`) |
 | `skipTaskbar(skip = true)` | No taskbar button (and no Alt+Tab entry) for this window: for tray apps shown by a hotkey. `skipTaskbar(false)` puts it back. SDK 1.0.23+, Manager build 51+; check `typeof OnFramer.skipTaskbar === "function"` and catch it |
 | `appWindows()` → `[{x, y, width, height}]` / `freeSpot(rcWork, W, H, others, gap, inset)` → `{x, y}` | Where the **other** OnFramer windows are (physical px; Manager build 50+, rejects on older ones), and the first free spot for a W×H window: the bottom-right corner, else just above or left of what is in the way. For the first start, so two apps don't open on top of each other (SDK 1.0.22+). `inset` (SDK 1.0.24+): physical px kept free along the screen edges; a glass card has no transparent margin, so pass `px(12)` or it touches the edge (on 1.0.23, shrink `rcWork` by 12 px yourself) |
@@ -133,7 +133,8 @@ translucent panel. Different page rules, because Windows paints the material ove
   adds the 48 itself), and `apps install` writes it.
 - One material per app window, not for wallpapers (refused) or full-screen overlays (it switches off
   while the window is fullscreen and comes back after). Example: `/standalone/Backdrop/`.
-- **Check the fallback look too.** The templates read `?noglass` and ask for `type: "none"` (code below):
+- **Check the fallback look too.** The templates with native glass (`tray`, `launcher`, `bar`; the `starter` card
+  has no glass, it is always the translucent panel) read `?noglass` and ask for `type: "none"` (code below):
   `onframer-cli dev . --query noglass` while you build, `onframer-cli apps open <id> --query noglass` (MCP
   `open_app {id, query: "noglass"}`, build 53+) for the installed app. Keep that switch in your app.
 
@@ -176,6 +177,17 @@ dark.addEventListener("change", look);           // new tint, and glass may have
 new ResizeObserver(() => placed && place()).observe(document.querySelector(".panel"));
 ```
 `/standalone/Backdrop/` has the full version (it also saves the corner so the app opens where it was left).
+
+**Exception: app bars and docks** (`OnFramer.appbar`, a status bar or dock that reserves a screen edge, below).
+The window **is** the bar, touching the screen edge, so rules 2–5 change:
+- No outer margin, no `border-radius` (square corners; with glass `corner: "square"`), no `box-shadow`, no
+  click-through, no drag grip (`appbar` places it; it never moves).
+- A 1px hairline (`--line`) on the inner edge only: `border-bottom` for a top bar, `border-top` for a bottom one.
+- Size it with `appbar({size})`, not `setPosition`, and leave `"window"` out of `onframer-pack.json` (dev and
+  `apps install` record no size for a bar). 28–40 CSS px tall for a top bar; chips 24px tall, 6px radius.
+- No tooltips under it (the window is only as tall as the bar, they get cut off): `aria-label` only.
+- Tokens, type, light/dark, glass tints and contrast stay exactly as above.
+`onframer-cli new <name> --template bar` starts from `/standalone/TopBar/`, which follows all of this.
 `/standalone/ClipboardHistory/` combines it with `freeSpot` (12 px in from the edges) and a tray app's hotkey.
 
 Starting point (the same tokens as the StarterTemplate's `style.css`; copy it, then build the content):
@@ -249,7 +261,7 @@ so the plugins (desktopBridge, tray, notifications) refuse it — desktopBridge 
 and keeps apps across updates. An app has two places, and only two:
 
 - **Source** (what you edit): `%USERPROFILE%\OnFramerApps\<name>\` with `index.html` and `onframer-pack.json`.
-  Start every new app with `onframer-cli new <name> [--template starter|tray|launcher]` (`--dir <folder>` for
+  Start every new app with `onframer-cli new <name> [--template starter|tray|launcher|bar]` (`--dir <folder>` for
   another parent folder). It copies a template that ships with the CLI (no network), writes this guide as
   `CLAUDE.md` and `AGENTS.md`, sets `<title>` (the app name: Hub, tray tooltip, taskbar), the `<h1>` (and
   `"name"` in `onframer-pack.json`, for tray and launcher) to `<name>` (capitalised when typed all in lower case: `new water` → "Water", folder `water`),
@@ -260,6 +272,7 @@ and keeps apps across updates. An app has two places, and only two:
   | `starter` (default) | `/standalone/StarterTemplate/` (the clock card) | a widget that stays on screen: bottom-right corner (`freeSpot`), then where the user leaves it |
   | `tray` | `/standalone/ClipboardHistory/` | a tray app shown by a global hotkey or its tray icon (history, notes): bottom-right corner, hidden in the tray |
   | `launcher` | `/standalone/Snippets/` | a hotkey launcher (search, pick, Enter, Esc): opens near the top centre, then where the user leaves it |
+  | `bar` | `/standalone/TopBar/` | a status bar that reserves the top screen edge on every virtual desktop (desktop, music, CPU, memory, weather, clock) |
 
   `tray` and `launcher` also write `onframer-pack.json` with `"window": {"startInTray": true}` (below). Keep the
   template's structure and replace its content. Add `<meta name="description" content="…">`: it becomes the
@@ -289,7 +302,8 @@ screen, and the hotkey or the tray icon brings it up (build 53+); opening it by 
 install of the same version goes in as the next one (1.0.0 → 1.0.1). The installed app gets
 **only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
 (notify, storage…), `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`),
-`desktopBridge:clipboard`, `:media`, `:files`, `:windows`, `:screen`…, `systemBridge` (the `cpu`/`memory`/
+`desktopBridge:clipboard`, `:media`, `:files`, `:appbar` (`OnFramer.appbar`/`allDesktops`), `:windows`
+(see and move other apps' windows), `:screen`…, `systemBridge` (the `cpu`/`memory`/
 `network` providers), `aiBridge`. `permissions.topics`: the desktopBridge pushes it listens to, `clipboard`
 (`db.onClipboard`, with `desktopBridge:clipboard`), `nowPlaying`
 (the `media` provider, `db.on("nowPlaying")`), `audio`, `vdesk`, `tiling`, `pause` (`onframer-power.js`),
@@ -303,6 +317,12 @@ that file, the app's browser profile (localStorage) and its saved window place.
 Install when the user asks you to: run `onframer-cli apps install <folder>` yourself, or use the MCP tool
 `install_app` (below). The Manager shows them a Yes/No window with the permissions; only their click installs it,
 so tell them to answer it. Never try to answer or bypass that window.
+
+**Start with Windows.** An installed app the user leaves open comes back by itself: the Manager starts with
+Windows and reopens the apps that were open when it stopped (Hub > Settings, "Start with Windows" and "Reopen my
+widgets", both on by default; `onframer-cli manager restart` does the same). There is no per-app autostart flag:
+to have an app at every sign-in, leave it open (open it once with `apps open <id>`); closing it takes it off the
+list, so it stays closed. A tray app with `"startInTray": true` comes back hidden in the tray.
 
 ## Drive OnFramer from your agent (MCP)
 
@@ -565,10 +585,37 @@ public IP instead (get.geojs.io, free, no key), which is closer but sends the us
 use it when the user agreed (e.g. a "Use my location" switch). `d.place` says which city. Let the user type a
 city too (`{city}`), and say in the UI that the location is approximate.
 
-**Status bars / docks**: `await OnFramer.appbar({ edge: "top", size: 32 })` reserves that screen edge
-like the taskbar (size in CSS px; maximized windows stop at it) and moves the window onto it;
-`OnFramer.appbar(null)` gives it back (also automatic when the page closes or the plugin stops).
-Needs OnFramer + desktopBridge. Example: `standalone/TopBar/`.
+Weather icons: `d.code` is a WMO weather code. Map it to a few inline SVG icons (the `bar` template has them):
+```javascript
+function wxKind(code, isDay) {                    // 0-1 clear, 2-3 clouds, 45/48 fog, 51-67 drizzle/rain,
+  if (code <= 1) return isDay ? "sun" : "moon";   // 71-77 snow, 80-82 showers, 85-86 snow showers, 95-99 storm
+  if (code === 45 || code === 48) return "fog";
+  if (code >= 95) return "storm";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code >= 51) return "rain";
+  return "cloud";
+}
+```
+
+**Status bars / docks** (`onframer-providers.js`): start with `onframer-cli new <name> --template bar` (a copy
+of `/standalone/TopBar/`), and follow the Design bar's app-bar exception.
+```javascript
+const r = await OnFramer.appbar({ edge: "top", size: 32 });   // CSS px; top | bottom | left | right
+// r = {x, y, w, h} (physical px) + allDesktops: true when the bar is shown on every virtual desktop (SDK 1.0.26+)
+await OnFramer.appbar(null);                                  // give the edge back (also automatic on close)
+await OnFramer.allDesktops(true);                             // any OnFramer window on every desktop (SDK 1.0.26+)
+```
+- `appbar` reserves the edge like the taskbar (maximized windows stop at it), moves and sizes the window onto it,
+  keeps it on top, and from SDK 1.0.26 shows it on **every virtual desktop** (the reserved edge is the same on all
+  of them; `{allDesktops: false}` keeps it on one). With SDK 1.0.25 the bar stays on the desktop it opened on and
+  the edge is empty on the others.
+- The window is exactly `size` tall on OnFramer build 55+. Builds 54 and older can't make a window shorter than
+  Windows' minimum (39 px at 100 % scale, 48 px at 125 %): a smaller bar leaves a strip of transparent window over
+  the top of maximized windows there, so on those builds use `size: 40` or more.
+- It retries by itself when desktopBridge restarts; call it again after a failure (the template retries every
+  5 s). Released when the page closes or the plugin stops.
+- Installed app permission: `desktopBridge` + `desktopBridge:appbar` ("Reserve a screen edge for this widget …";
+  `apps install` adds it). Older packs that list `desktopBridge:windows` keep working.
 
 ## On-device AI
 
@@ -648,13 +695,14 @@ When building an OnFramer app:
 3. Add a favicon `<link>` (it becomes the window icon).
 4. Meet the **Design bar** above in every app: transparent `--widget`, a rounded translucent panel,
    click-through outside it, a drag grip, custom controls, light and dark. It is what OnFramer is for.
+   (A status bar or dock: the app-bar exception, square and edge to edge.)
 5. Prefer real web APIs (WebGPU, WebRTC, File System Access) over native shims when possible.
 6. For hardware/OS access, design a Node plugin that bridges to the page over WebSocket.
 7. Save app data with desktopBridge `storageSave`/`storageLoad` (or `OnFramer.storage` on a gallery
    widget page), not only localStorage. Export with `db.saveFile` (Save as dialog); Chromium's
    `showSaveFilePicker` can abort in small widgets.
 8. Tell the user to run the app with `onframer-cli dev <folder>`, never as `file://`.
-9. Start the app with `onframer-cli new <name> [--template starter|tray|launcher]` (it makes
+9. Start the app with `onframer-cli new <name> [--template starter|tray|launcher|bar]` (it makes
    `%USERPROFILE%\OnFramerApps\<name>\`) and keep it there; when it works, install it in the Manager with
    `onframer-cli apps install` or the MCP `install_app` tool (the user clicks Yes), not a shortcut or `file://`.
 
@@ -663,5 +711,5 @@ When building an OnFramer app:
 - Docs: https://docs.onframer.io · Examples: https://examples.onframer.io · Releases: https://onframer.io/releases
 - API Playground (try every method): https://examples.onframer.io/standalone/Playground/
 - Templates (`onframer-cli new`): https://examples.onframer.io/standalone/StarterTemplate/ (starter),
-  /standalone/ClipboardHistory/ (tray), /standalone/Snippets/ (launcher)
+  /standalone/ClipboardHistory/ (tray), /standalone/Snippets/ (launcher), /standalone/TopBar/ (bar)
 - Claude Code plugin with this guide as a skill (works in any folder): `/plugin install onframer --marketplace soft2help/onframer-js`
