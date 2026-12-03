@@ -337,6 +337,36 @@ Hub. There is no per-app autostart flag:
 to have an app at every sign-in, leave it open (open it once with `apps open <id>`); closing it takes it off the
 list, so it stays closed. A tray app with `"startInTray": true` comes back hidden in the tray.
 
+## Backup and moving to another PC
+
+A user moves a whole OnFramer setup with one file, `.ofbackup`.
+
+- **Travels:** settings, installed apps, scenes, favorites, Control Room, common project settings, plugin
+  settings and the user's own plugins. With data, also each app's `storage.json` plus its localStorage and IndexedDB.
+- **Never travels:** cookies and logins (the user logs in again), the Proxy CA, the Hub token, the install id, caches.
+- **Keys** (AI key, MCP tokens, Control Room LAN key and PIN) travel only when the user asks for them (`--keys`, or the
+  "include keys" box).
+- **Code** (the user's own plugins, live wallpapers, and which plugins are enabled and the start page in `overrides.xml`) is imported only
+  when the user asks for it (`--with-code`, or the "Also import plugins that run code" box). Without it, this PC's values stay.
+- **Never taken from a backup:** the plugin settings that decide who can reach this PC or what it serves (desktopBridge
+  `allowedOrigins` and `launchers`, webServer `host` and `root`, Proxy `host` and `sites`, systemBridge and webSocketServer
+  `host`, aiBridge `endpoint` and `allowedOrigins`). This PC's values stay; without them the plugin's defaults apply.
+- **Add** installs what is missing and keeps this PC's settings. **Replace** makes this PC match the file (apps not in the file are kept).
+- An app that says it came from the gallery but has no trusted signature is installed as a local app. An app whose files
+  don't check out is skipped; the rest of the import goes on.
+- Every import saves a copy of this PC first. **Undo** puts that copy back (the `onframer://` link stays registered).
+- With the shared engine on, apps' browser data is not in the file (their `storage.json` still is). Turn it off before exporting.
+- CLI:
+  ```
+  onframer-cli backup export [--out <file>] [--no-data] [--keys]
+  onframer-cli backup import <file> [--mode add|replace] [--keys] [--with-code] [--yes]
+  onframer-cli backup undo [--id <undo point>] [--yes]
+  ```
+  `--yes` skips the Manager's confirmation; without it, outside a terminal, the import is refused. From WSL the file must
+  be under `/mnt/c/...` (Windows reads and writes it); an export run from another folder goes to Documents.
+  `backup undo` goes back to the newest undo point; `--id` picks another (`before-import-<time>`, or `before-undo-<time>` to redo an undo).
+- In the Hub, Settings has a **Backup** row. On a standard install a `.ofbackup` file opens the import page on a double-click.
+
 ## Drive OnFramer from your agent (MCP)
 
 OnFramer ships an MCP server (the mcpBridge plugin). Connect it once, from Windows or from the WSL shell
