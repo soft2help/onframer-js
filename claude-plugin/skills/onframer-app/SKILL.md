@@ -395,6 +395,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - `apps open <id> --query noglass` opens it with `?noglass` for that launch (the fallback look; reopens an open app).
 - A bug only in the installed app? `apps open <id> --devtools` (MCP `open_app {id, devtools: true}`) reopens it with
   DevTools and prints a CDP port on 127.0.0.1 (`devtoolsPort` in JSON): read its console and DOM there (build 57+).
+- Moving to another PC: `onframer-cli backup export` / `backup import <file>` / `backup undo` (build 58+) carry the
+  installed apps and their data in one `.ofbackup` file; keys and code only on request. Details: reference.md.
 - `"window": {"startInTray": true}` (written by `new --template tray|launcher`): when the Manager reopens the
   installed app (sign-in, `manager restart`) it starts hidden in the tray; the hotkey or tray icon shows it.
   Opening it from the Hub or with `apps open` shows it (build 53+).
