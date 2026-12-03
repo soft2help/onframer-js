@@ -393,6 +393,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
   version; `onframer-pack.json` then says the installed version (it doesn't change on a No).
 - `apps list`, `apps close <id>` (no question), `apps remove <id>` (asks first, kept in `widgets\.trash`).
 - `apps open <id> --query noglass` opens it with `?noglass` for that launch (the fallback look; reopens an open app).
+- A bug only in the installed app? `apps open <id> --devtools` (MCP `open_app {id, devtools: true}`) reopens it with
+  DevTools and prints a CDP port on 127.0.0.1 (`devtoolsPort` in JSON): read its console and DOM there (build 57+).
 - `"window": {"startInTray": true}` (written by `new --template tray|launcher`): when the Manager reopens the
   installed app (sign-in, `manager restart`) it starts hidden in the tray; the hotkey or tray icon shows it.
   Opening it from the Hub or with `apps open` shows it (build 53+).

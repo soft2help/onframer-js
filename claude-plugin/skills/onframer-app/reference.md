@@ -294,6 +294,7 @@ and keeps apps across updates. An app has two places, and only two:
 onframer-cli apps install [folder]   # the Manager asks Yes/No (default No); again after changes = update
 onframer-cli apps list | apps open <id> | apps close <id> | apps remove <id>
 onframer-cli apps open <id> --query noglass   # this launch with ?noglass: the templates' fallback look (build 53+)
+onframer-cli apps open <id> --devtools        # reopen it with DevTools + a CDP port on 127.0.0.1 (printed; build 57+)
 onframer-cli apps reset <id>         # asks Yes/No, then deletes what the app saved; it stays installed (build 53+)
 ```
 `apps install` writes `onframer-pack.json` **only after the user's Yes** (a No leaves the folder as it was):
