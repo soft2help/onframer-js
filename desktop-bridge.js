@@ -22,6 +22,20 @@
 // page is shown or focused),
 // so a widget can start before the plugin and pick it up later.
 (function (global) {
+  // A custom build (white-label app) runs its plugins on its own ports. The Manager opens the page with
+  // ?ofportbase=N (kept in this origin's localStorage for the next pages), or the page sets
+  // window.ONFRAMER_PORT_BASE. Neither = the public ports 9090-9099. Same code in every SDK file.
+  function ofPort(p) {
+    var g = typeof window !== "undefined" ? window : {}, b = 0;
+    try { b = +new URLSearchParams((g.location && g.location.search) || "").get("ofportbase") || 0; } catch (e) {}
+    try { if (b) g.localStorage.setItem("onframer.portBase", String(b)); } catch (e) {}
+    if (!b) b = +g.ONFRAMER_PORT_BASE || 0;
+    if (!b) { try { b = +g.localStorage.getItem("onframer.portBase") || 0; } catch (e) {} }
+    // A custom block: 20 ports from a multiple of 20 in 20000-48980; 9090-9099 → base+0..9, Proxy 9000 → base+10,
+    // webServer 8088 → base+11 (the Manager's AppInstance.Port). Anything else: the port as given.
+    if (!(b >= 20000 && b <= 48980 && b % 20 === 0)) return p;
+    return p >= 9090 && p <= 9099 ? b + p - 9090 : p === 9000 ? b + 10 : p === 8088 ? b + 11 : p;
+  }
   // Pages the Manager launches get #k=<secret>; it unlocks project commands. Keep it out of the visible URL.
   let secret = '';
   try {
@@ -38,7 +52,7 @@
   const NO_TOPIC = { hotkey: true, refused: true, notifyClick: true };
 
   function connect(url) {
-    url = url || 'ws://127.0.0.1:9093';
+    url = url || 'ws://127.0.0.1:' + ofPort(9093);
     let ws = null, n = 0, up = false, parked = false, warned = false;
     const wait = new Map(), handlers = {}, status = [], asked = new Map(), refused = {}, answers = [], clicks = new Map();
     // The plugin answers "subscribe" with the topics it accepted; say once which ones it refused.
