@@ -2,8 +2,8 @@
  * Project Name: OnFramer
  * Description: This file serves as a bridge between JavaScript and Onframer (CEF), enabling control over window behavior.
  *
- * @version 1.0.27-beta
- * @date 2026-11-30
+ * @version 1.0.28-beta
+ * @date 2026-12-04
  * @license MIT
  * @author Luis Fernandes
  *
@@ -28,6 +28,10 @@
  *                gets them back on a fresh Chromium profile (one reload). get/set/remove/flush/ready.
  * - v1.0.10-beta: monitorInfo() also returns rcMonitor / rcWork objects ({left, top, right, bottom})
  *                next to the flat "rcWork.left" keys, as the docs always showed.
+ * - v1.0.28-beta: OnFramer.portFor(port) gives the port a page should use for a Manager service or plugin. A custom
+ *   build (white-label app) runs its plugins in its own block of ports and opens its pages with ?ofportbase=N; the
+ *   public product keeps the usual numbers. The tray, desktop-bridge.js, onframer-power.js, onframer-providers.js
+ *   and onframer-dictate.js use it, so the same page works in both.
  * - v1.0.27-beta: onframer-providers.js: OnFramer.appbar() takes the bar off the taskbar and Alt+Tab
  *   ({taskbar: true} keeps it there; back on appbar(null)), finds its window without putting a token in the
  *   title when the title is unique, and setPosition() rejects while the window is an app bar.
@@ -329,6 +333,22 @@ let OnFramer = {
   // The tray belongs to the OnframerManager (TrayBridge, ws://127.0.0.1:9099). If the Manager
   // restarts, the socket closes: reconnect (5 s, then up to 30 s) and set the icon again, so the
   // page doesn't need a reload. removeTray() stops that.
+  /**
+   * The port this page should use for a Manager service or plugin, given its public port (9093 desktopBridge,
+   * 9099 tray...). The public product answers the same number; a custom build (white-label app) runs its
+   * plugins in its own block and opens its page with ?ofportbase=N (kept in localStorage for later pages), or
+   * the page sets window.ONFRAMER_PORT_BASE first. Example: new WebSocket("ws://127.0.0.1:" + OnFramer.portFor(9093)).
+   */
+  portFor: function (port) {
+    var g = typeof window !== "undefined" ? window : {}, b = 0;
+    try { b = +new URLSearchParams((g.location && g.location.search) || "").get("ofportbase") || 0; } catch (e) {}
+    try { if (b) g.localStorage.setItem("onframer.portBase", String(b)); } catch (e) {}
+    if (!b) b = +g.ONFRAMER_PORT_BASE || 0;
+    if (!b) { try { b = +g.localStorage.getItem("onframer.portBase") || 0; } catch (e) {} }
+    if (!(b >= 20000 && b <= 48980 && b % 20 === 0)) return port;   // a custom block (same table as ofPort)
+    return port >= 9090 && port <= 9099 ? b + port - 9090 : port === 9000 ? b + 10 : port === 8088 ? b + 11 : port;
+  },
+
   _trayLast: null,
   _trayRetry: 0,
   _trayTimer: null,
@@ -336,14 +356,14 @@ let OnFramer = {
     if (OnFramer._trayWs && OnFramer._trayWs.readyState <= 1 && OnFramer._trayOpening) return OnFramer._trayOpening;
     OnFramer._trayOpening = new Promise((resolve, reject) => {
       try {
-        var ws = new WebSocket("ws://127.0.0.1:9099");
+        var ws = new WebSocket("ws://127.0.0.1:" + OnFramer.portFor(9099));
         OnFramer._trayWs = ws;
         ws.onopen = () => {
           OnFramer._trayRetry = 0;
           if (OnFramer._trayLast) ws.send(JSON.stringify(OnFramer._trayLast));   // back after a restart
           resolve();
         };
-        ws.onerror = () => reject(new Error("OnFramer Manager not running (tray bridge ws://127.0.0.1:9099)"));
+        ws.onerror = () => reject(new Error("OnFramer Manager not running (tray bridge ws://127.0.0.1:" + OnFramer.portFor(9099) + ")"));
         ws.onclose = () => {
           if (OnFramer._trayWs !== ws) return;
           OnFramer._trayWs = null; OnFramer._trayOpening = null;
@@ -783,7 +803,21 @@ if (typeof window !== "undefined") window.OnFramer = OnFramer;
 (function () {
   var NAME_RE = /^\/standalone\/([A-Za-z0-9_-]{1,64})(?:\/|$)/;
   var PREFIX = "__onframer.";
-  var BRIDGE_URL = "ws://127.0.0.1:9093";
+  // A custom build (white-label app) runs its plugins on its own ports. The Manager opens the page with
+  // ?ofportbase=N (kept in this origin's localStorage for the next pages), or the page sets
+  // window.ONFRAMER_PORT_BASE. Neither = the public ports 9090-9099. Same code in every SDK file.
+  function ofPort(p) {
+    var g = typeof window !== "undefined" ? window : {}, b = 0;
+    try { b = +new URLSearchParams((g.location && g.location.search) || "").get("ofportbase") || 0; } catch (e) {}
+    try { if (b) g.localStorage.setItem("onframer.portBase", String(b)); } catch (e) {}
+    if (!b) b = +g.ONFRAMER_PORT_BASE || 0;
+    if (!b) { try { b = +g.localStorage.getItem("onframer.portBase") || 0; } catch (e) {} }
+    // A custom block: 20 ports from a multiple of 20 in 20000-48980; 9090-9099 → base+0..9, Proxy 9000 → base+10,
+    // webServer 8088 → base+11 (the Manager's AppInstance.Port). Anything else: the port as given.
+    if (!(b >= 20000 && b <= 48980 && b % 20 === 0)) return p;
+    return p >= 9090 && p <= 9099 ? b + p - 9090 : p === 9000 ? b + 10 : p === 8088 ? b + 11 : p;
+  }
+  var BRIDGE_URL = "ws://127.0.0.1:" + ofPort(9093);
   var SAVE_MS = 1500;
 
   function widgetName(pathname) {

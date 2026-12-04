@@ -52,7 +52,21 @@
  */
 (function (global) {
   "use strict";
-  const DESKTOP_URL = "ws://127.0.0.1:9093", SYSTEM_URL = "ws://127.0.0.1:9092";
+  // A custom build (white-label app) runs its plugins on its own ports. The Manager opens the page with
+  // ?ofportbase=N (kept in this origin's localStorage for the next pages), or the page sets
+  // window.ONFRAMER_PORT_BASE. Neither = the public ports 9090-9099. Same code in every SDK file.
+  function ofPort(p) {
+    var g = typeof window !== "undefined" ? window : {}, b = 0;
+    try { b = +new URLSearchParams((g.location && g.location.search) || "").get("ofportbase") || 0; } catch (e) {}
+    try { if (b) g.localStorage.setItem("onframer.portBase", String(b)); } catch (e) {}
+    if (!b) b = +g.ONFRAMER_PORT_BASE || 0;
+    if (!b) { try { b = +g.localStorage.getItem("onframer.portBase") || 0; } catch (e) {} }
+    // A custom block: 20 ports from a multiple of 20 in 20000-48980; 9090-9099 → base+0..9, Proxy 9000 → base+10,
+    // webServer 8088 → base+11 (the Manager's AppInstance.Port). Anything else: the port as given.
+    if (!(b >= 20000 && b <= 48980 && b % 20 === 0)) return p;
+    return p >= 9090 && p <= 9099 ? b + p - 9090 : p === 9000 ? b + 10 : p === 8088 ? b + 11 : p;
+  }
+  const DESKTOP_URL = "ws://127.0.0.1:" + ofPort(9093), SYSTEM_URL = "ws://127.0.0.1:" + ofPort(9092);
   const doc = global.document;
   const later = (fn) => setTimeout(fn, 0);
   const err = (m) => new Error(m);
