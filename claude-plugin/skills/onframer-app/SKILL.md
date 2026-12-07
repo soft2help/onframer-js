@@ -158,6 +158,11 @@ https://examples.onframer.io/standalone/Backdrop/. The templates with glass (`tr
 `starter` card has none) read `?noglass` and show the fallback look: check both, with `onframer-cli dev . --query noglass` and, once installed, `onframer-cli apps open <id> --query noglass`
 (MCP `open_app {id, query: "noglass"}`).
 
+**When the user wants it spectacular** (liquid glass that bends light, a button that springs into a
+capsule, colours that follow the voice): read [glass.md](glass.md) first. It has the tested recipes
+(SwiftUI-style spring, microphone level, WebGL refraction shader, floating glass in Canvas 2D), what a
+page can and can't see behind its window, and three examples to start from.
+
 ## 4. Run it
 
 ```powershell
@@ -440,6 +445,8 @@ onframer-cli apps open <id>        # or open it from the Manager's Hub
 - The accent colour fails as text on the translucent panel (3.9–4.2:1): use `--accent-text` for text.
 - Tray icons appear under Windows 11's `^` hidden-icons arrow.
 - Two `onframer.exe` with the same `--user-data-dir` share one process; give each its own folder.
+- `backdrop()` says `unsupported-build` only in `onframer-cli dev` windows: the CLI's own engine is older than
+  the Manager's. Close the dev windows and run dev again, or pass `--exe` with the Manager's `onframer\onframer.exe` (glass.md).
 
 ## What to hand back to the user
 
