@@ -105,3 +105,7 @@ Then ask for an app ("make me a transparent clock widget with OnFramer").
 ---
 
 Made at [Soft2Help](https://soft2help.net).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
