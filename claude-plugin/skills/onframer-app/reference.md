@@ -313,7 +313,8 @@ screen, and the hotkey or the tray icon brings it up (build 53+); opening it by 
 install of the same version goes in as the next one (1.0.0 → 1.0.1). The installed app gets
 **only the permissions listed there** (the dev page gets all). `permissions.plugins`: `desktopBridge`
 (notify, storage…), `desktopBridge:save` (`db.saveFile`), `desktopBridge:hotkeys` (`db.hotkeys`),
-`desktopBridge:clipboard`, `:media`, `:files`, `:appbar` (`OnFramer.appbar`/`allDesktops`), `:windows`
+`desktopBridge:clipboard`, `:media`, `:files`, `:appbar` (`OnFramer.appbar`/`allDesktops`), `:desktops`
+(`db.call("vdeskSwitch", {index: 1})` = the second desktop, or `{id}`; indexes as in `vdeskList`, OnFramer build 66+), `:windows`
 (see and move other apps' windows), `:screen`…, `systemBridge` (the `cpu`/`memory`/
 `network` providers), `aiBridge`. `permissions.topics`: the desktopBridge pushes it listens to, `clipboard`
 (`db.onClipboard`, with `desktopBridge:clipboard`), `nowPlaying`
@@ -368,6 +369,27 @@ A user moves a whole OnFramer setup with one file, `.ofbackup`.
   `backup undo` goes back to the newest undo point; `--id` picks another (`before-import-<time>`, or `before-undo-<time>` to redo an undo).
 - In the Hub, Settings has a **Backup** row. On a standard install a `.ofbackup` file opens the import page on a double-click.
 
+## Live wallpapers
+
+A live wallpaper is a web page OnFramer shows behind the desktop icons, one per monitor. No plugin permission
+and no `onframer-pack.json` entry is needed just to be shown as one.
+
+1. Build a normal app folder whose `index.html` fills the whole window (`html, body { margin: 0; height: 100% }`,
+   size the canvas from `innerWidth`/`innerHeight` and again on `resize`). It is **not** a widget: opaque
+   background, no panel, no drag grip, no close button, no click-through.
+2. Install it: `install_app {folder}` or `onframer-cli apps install <folder>` (the user answers Yes/No).
+3. Put it on screen: `set_wallpaper {url, monitor}` with the app's `url` from `list_apps`. `monitor` is
+   `"primary"` (default) or 1, 2...; `{stop: true, monitor}` removes it. The URL must be an installed app,
+   `localhost`, `127.0.0.1` or `examples.onframer.io`.
+
+- **After a restart** the wallpaper comes back when OnFramer starts (it is saved; "Start with Windows" must be
+  on for that to happen at sign-in). It also follows monitor changes.
+- **It runs all day, so keep it cheap:** cap the frame rate (30 fps is plenty), draw static parts once to an
+  off-screen canvas, and load `onframer-power.js` so it stops when nobody can see it:
+  `OnFramer.onPause(({ paused }) => paused ? stopLoop() : startLoop());` (covered monitor, fullscreen app,
+  battery, locked, Remote Desktop).
+- You can't see the user's screen: ask them to look, or offer a `?speed=` or `?time=` switch to check states.
+
 ## Drive OnFramer from your agent (MCP)
 
 OnFramer ships an MCP server (the mcpBridge plugin). Connect it once, from Windows or from the WSL shell
@@ -377,7 +399,7 @@ onframer-cli mcp setup                  # Claude Code; in WSL: onframer-cli.cmd 
 onframer-cli mcp setup --agent cursor   # another MCP client: that name gets the scopes, the JSON to paste is printed
 ```
 Then (new session or `/mcp`) you have these tools (an agent sees only the ones its scopes allow; setup gives
-`read,widgets,apps`; `--scopes a,b` adds scopes, never removes the ones the agent has):
+`read,widgets,apps,wallpaper`, build 77 and older leave `wallpaper` out (`--scopes wallpaper` adds it); `--scopes a,b` adds scopes, never removes the ones the agent has):
 
 | Scope | Tools |
 |---|---|
